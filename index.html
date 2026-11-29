@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Élevage Dofus</title>
+<meta name="farm-version" content="dev">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="view-taches">
+<header class="top">
+  <h1>Élevage</h1>
+  <span id="species-badge" class="muted small"></span>
+  <div class="spacer"></div>
+  <button id="undo" class="secondary small gear" title="Annuler la dernière action" disabled>↶</button>
+  <button id="pip" class="secondary small gear hidden" title="Fenêtre flottante : l'outil reste au-dessus du jeu (Chrome, Edge)" aria-label="Fenêtre flottante"></button>
+  <button id="settings-btn" class="secondary small gear" title="Réglages">⚙</button>
+</header>
+<nav id="tabs" class="tabs">
+  <button data-view="taches">Tâches</button>
+  <button data-view="enclos">Enclos</button>
+  <button data-view="lignees">Lignées</button>
+  <button data-view="capture">Capture</button>
+  <button data-view="fecondation">Fécondation</button>
+  <button data-view="recyclage">Recyclage</button>
+  <button data-view="collection">Collection</button>
+</nav>
+<main id="main"></main>
+<footer class="muted small">Données enregistrées dans ce navigateur. Pense à exporter de temps en temps (⚙).</footer>
+<script type="module" src="src/ui.js"></script>
+</body>
+</html>

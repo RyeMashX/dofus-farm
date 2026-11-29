@@ -1,0 +1,34 @@
+# Élevage Dofus
+
+Outil d'aide à l'élevage (refonte 3.5) : quoi mettre dans quel enclos, quelles jauges activer et avec quelles doses, quels accouplements faire, et quoi capturer, pour créer toutes les montures des générations 1 à 10.
+
+Page : `index.html` (modules ES, aucun build). Hébergée sur GitHub Pages. Données dans le navigateur (localStorage), export et import JSON dans ⚙.
+
+## Onglets
+
+- **Tâches** : ce qui est faisable maintenant, d'après l'état connu des enclos (pas l'heure) : étapes prêtes avec les jauges à couper et à activer et les doses exactes, lots à sortir, accouplements, lots à former. Puis les prochaines échéances.
+- **Enclos** : le double du jeu : lot, bande, étape, heure de fin, XP gagnée, jauge d'XP ; l'étable par type, bande de sérénité et état. Corrections possibles.
+- **Lignées** : cibles en cours (types pas encore créés dans l'horizon) et, pour chacune, l'arbre des croisements jusqu'aux montures disponibles.
+- **Capture** : gen 1 à capturer par couleur et par sexe ; saisie des captures par bande de sérénité (filtre du jeu).
+- **Fécondation** : accouplements à faire, probabilité, Optimakina ou non ; saisie du bébé obtenu.
+- **Recyclage** : clonages utiles, stériles, extraction, compteurs.
+- **Collection** : types créés par génération (succès).
+
+## Stratégie codée
+
+- **Lot standard** (3 étapes, environ 36 h) : 10 montures d'une même bande de sérénité. Étape 1 : Endurance (sérénité négative) ou Amour (positive) 20 000 + XP. Étape 2 : sérénité décalée de 2 000, 4 000 ou 6 000 pour passer de l'autre côté de 0, et Maturité 20 000 à 24 000. Étape 3 : la dernière jauge 20 000 + XP. Les jauges de fécondité sont dosées en Extraits dans une jauge vide (tier 1, 1 point/s) : elles s'arrêtent seules.
+- **XP** : jauge remplie au plafond du carburant choisi (Philtre par défaut, 140 000) au début des étapes 1 et 3. Si une étape est prête avant 12 h, la tâche montre le niveau final si on avance tout de suite et si on attend.
+- **Plan** : depuis les cibles (types pas créés des `horizon` générations suivantes), l'outil remonte les recettes jusqu'à l'inventaire en comptant les échecs (probabilité 30 % + 0,15 % par niveau des deux parents + 20 % Optimakina, plafonnée à 100 %). Il en sort les naissances à faire, les montures de l'étable à rendre fécondes et les gen 1 à capturer.
+- **Lots** : pour chaque enclos vide, la bande qui couvre le plus de besoins prioritaires (génération de la cible servie), sexes équilibrés, places restantes complétées.
+- **Optimakina** : utilisée si elle baisse le coût attendu par réussite (valeur des parents ÷ probabilité) d'au moins le seuil réglé (10 % par défaut).
+
+## Sources et limites
+
+- Recettes : dofuspourlesnoobs.com (dragodindes, volkornes ; muldos gen 3, 5, 7 et 9 relevés sur captures). Bicolores déduits : « A et B » = A + B.
+- Mécanique : guide de l'éleveur de dofuspourlesnoobs.com (jauges de 200 000 depuis la 3.7, tiers, seuils, Optimakina +20 % confirmé en jeu).
+- Courbe d'XP des montures : seulement trois points connus (niveaux 2, 100 et 200). Les niveaux intermédiaires sont estimés ; saisir le niveau affiché en jeu à la sortie d'un lot corrige l'estimation.
+- Le résultat d'un échec (quel bébé naît) n'est pas modélisé : on saisit le bébé obtenu.
+
+## Tests
+
+`npm test` : catalogue, doses, jauge d'XP, niveaux, probabilité, plan de lot (chaque monture reste dans la plage de la jauge qu'elle remplit), scénario capture → lot → accouplement.

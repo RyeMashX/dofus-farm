@@ -1,0 +1,519 @@
+// Interface : rendu des onglets et actions. Tout l'état vit dans `S` (store.js), sauvegardé dans le navigateur.
+import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
+import {
+  fmtDur, fmtTime, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp,
+} from './engine.js';
+import { act, load, save, newState, migrate } from './store.js';
+
+let S = load();
+const undoStack = [];
+const ui = { view: 'taches', open: null, colSp: null };
+let root = document;
+const $ = sel => root.querySelector(sel);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function run(type, payload, at) {
+  undoStack.push(S); if (undoStack.length > 40) undoStack.shift();
+  S = act(S, type, payload, at ?? Date.now());
+  save(S); render();
+}
+
+// ---- Petits rendus réutilisables ---------------------------------------------------------
+const sexIcon = s => `<span class="sex-${s}">${s === 'M' ? '♂' : '♀'}</span>`;
+const tname = k => esc(TYPES[k]?.name ?? k);
+const pct = p => `${Math.round(p * 100)} %`;
+const kamas = n => `${fmtInt(n)} kamas`;
+const gChip = g => {
+  const d = GAUGES[g], cls = g.startsWith('S') ? 'S' : g;
+  return `<span class="g ${cls}" title="${esc(d.label)}">${esc(d.icon)}</span>`;
+};
+function gaugeInstr(gauge, enc, refillFrom) {
+  const d = GAUGES[gauge.g];
+  if (gauge.g === 'XP') {
+    const f = xpRefill(refillFrom ?? enc.xpGauge, S.settings.xpFuel);
+    const parts = f.parts.map(p => composeText(p.pts, FUELS[p.fuel].label + " d'expérience")).join(' + ');
+    return `<div class="l">${gChip('XP')}<span>XP : remplis jusqu'à <b>${fmtInt(f.cap)}</b>${parts ? ` → ${esc(parts)}` : ' (déjà plein)'}</span></div>`;
+  }
+  return `<div class="l">${gChip(gauge.g)}<span>${esc(d.label)} : <b>${fmtInt(gauge.dose)}</b> → ${esc(composeText(gauge.dose, 'Extrait ' + d.fuel))}</span></div>`;
+}
+function stepInstr(enc, fromStep, toStep, refillFrom) {
+  const lot = enc.lot, steps = lotSteps(lot ? lot.band : toStep.band);
+  const off = fromStep ? steps[fromStep - 1].gauges.map(g => gChip(g.g)).join('') : '';
+  const on = toStep.gauges.map(g => gaugeInstr(g, enc, refillFrom)).join('');
+  return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
+}
+const filterHint = band => `<span class="muted small">Filtre sérénité : de ${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span>`;
+const groupList = (ids) => `<ul class="plain">${summarize(S, ids).map(g => `<li>${g.n} × ${tname(g.type)} ${sexIcon(g.sex)} <span class="muted small">gen ${g.gen}</span></li>`).join('')}</ul>`;
+const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
+const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
+  .map(t => `<option value="${t.key}" ${sel === t.key ? 'selected' : ''}>gen ${t.gen} · ${esc(t.name)}</option>`).join('');
+
+// ---- Contexte calculé à chaque rendu ---------------------------------------------------
+function context(now) {
+  const plan = buildPlan(S);
+  const encs = S.enclos.slice(0, S.settings.enclosCount);
+  const empty = encs.filter(e => !e.lot).map(e => e.n);
+  const lots = chooseLots(S, plan, empty);
+  const pr = pairings(S, plan);
+  const clones = cloneSuggestions(S, plan);
+  const status = Object.fromEntries(encs.filter(e => e.lot).map(e => [e.n, stepStatus(e, now, S.settings)]));
+  return { plan, encs, lots, pr, clones, status, now };
+}
+
+// ---- Onglet Tâches ------------------------------------------------------------------------
+function viewTaches(c) {
+  const out = [];
+  const ready = c.encs.filter(e => e.lot && c.status[e.n].fertDone);
+  for (const e of ready) out.push(stepCard(e, c));
+  if (c.pr.couples.length) {
+    out.push(`<div class="card"><div class="title"><h2>Accouplements possibles</h2><span class="badge ok">${c.pr.couples.length}</span></div>
+      ${c.pr.couples.slice(0, 3).map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}
+      ${c.pr.couples.length > 3 ? `<div class="row"><button class="link" data-act="goto" data-view="fecondation">Voir les ${c.pr.couples.length} accouplements</button></div>` : ''}</div>`);
+  }
+  for (const l of c.lots) out.push(lotCard(l, c));
+  if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages utiles</h2><span class="badge info">${c.clones.length}</span></div>
+    <p class="note">Des montures stériles peuvent redevenir utiles par clonage.</p><button class="link" data-act="goto" data-view="recyclage">Ouvrir Recyclage</button></div>`);
+  const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
+  if (busy.length) out.push(`<div class="card"><h2>Prochaines échéances</h2><ul class="plain">${busy.map(e => {
+    const st = c.status[e.n];
+    return `<li>Enclos ${e.n} · étape ${st.step}/3 · prête à <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted small">(dans ${fmtDur(st.remaining)})</span>${st.xp ? ` <span class="muted small">· XP pleine à ${fmtTime(st.xp.refAt, c.now)}</span>` : ''}</li>`;
+  }).join('')}</ul></div>`);
+  if (!out.length) out.push(`<div class="card"><h2>Rien à faire pour l'instant</h2><p class="note">Commence par saisir des captures dans l'onglet Capture.</p></div>`);
+  return out.join('');
+}
+
+function stepCard(e, c) {
+  const st = c.status[e.n], lot = e.lot, steps = lotSteps(lot.band);
+  const late = (c.now - st.readyAt) / 1000;
+  let xp = '';
+  if (st.xp) {
+    const waiting = c.now < st.xp.refAt;
+    const dLvl = st.xp.levelRef - st.xp.levelNow;
+    xp = waiting && dLvl > 0
+      ? `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b> si tu avances maintenant, <b>${st.xp.levelRef}</b> si tu attends ${fmtTime(st.xp.refAt, c.now)}. Soit +${(dLvl * 0.3).toFixed(1)} % de chance sur un accouplement entre deux montures de ce lot.</p>`
+      : `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b>.</p>`;
+  }
+  const open = ui.open === 'adv' + e.n;
+  const head = `<div class="title"><h2>Enclos ${e.n} · étape ${st.step} → ${st.step < 3 ? st.step + 1 : 'sortie'}</h2><span class="badge ${late > 3600 ? 'acc' : 'ok'}">prête depuis ${fmtDur(late)}</span></div>`;
+  let body;
+  if (st.step < 3) {
+    const next = steps[st.step];
+    const refillFrom = next.n === 3 ? (st.xp ? st.xp.gaugeNow : e.xpGauge) : undefined;
+    body = stepInstr(e, st.step, next, refillFrom ?? (st.xp ? st.xp.gaugeNow : e.xpGauge));
+  } else {
+    body = `<p>Les ${lot.ids.length} montures sont fécondes : sors-les dans l'étable.</p>
+      <div class="row small"><label>Niveau affiché en jeu (facultatif) <input class="num" type="number" min="1" max="200" id="lvl${e.n}"></label></div>`;
+  }
+  return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${xp}
+    <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">Fait</button>
+    <label class="small muted">à <input type="time" id="at${e.n}"></label><span class="spacer"></span>
+    <button class="link small" data-act="toggle" data-k="adv${e.n}">${open ? 'masquer' : 'contenu du lot'}</button></div>
+    ${open ? groupList(lot.ids) : ''}</div>`;
+}
+
+function lotCard(l, c) {
+  if (l.band == null) return `<div class="card dim"><h2>Enclos ${l.n} vide</h2><p class="note">Aucune monture utile à rendre féconde pour l'instant. Voir Capture.</p></div>`;
+  const steps = lotSteps(l.band), e = S.enclos[l.n - 1];
+  return `<div class="card"><div class="title"><h2>Enclos ${l.n} : former un lot</h2><span class="badge">${l.ids.length}/10</span></div>
+    <div class="row">${filterHint(l.band)}</div>${groupList(l.ids)}
+    ${l.ids.length < 6 ? `<p class="note">Lot à moitié vide : le carburant coûte autant que pour 10 montures. Si tu peux attendre, capture d'abord d'autres montures de cette bande.</p>` : ''}
+    ${l.needed < l.ids.length ? `<p class="note">Dont ${l.ids.length - l.needed} en complément : pas utiles tout de suite, mais rendues fécondes sans surcoût.</p>` : ''}
+    ${stepInstr({ ...e, lot: null }, 0, { ...steps[0], band: l.band }, e.xpGauge)}
+    <div class="row"><button class="primary" data-act="startLot" data-n="${l.n}">Lot en place</button>
+    <span class="muted small">Fin estimée : ${fmtTime(c.now + 36 * 3600e3, c.now)}</span></div></div>`;
+}
+
+function coupleBlock(cp, i, c) {
+  const key = 'mate' + cp.a.id + '-' + cp.b.id;
+  const open = ui.open === key;
+  return `<div class="couple"><div>${tname(cp.a.type)} ${sexIcon(cp.a.sex)} <span class="muted small">niv ${cp.a.level}</span> × ${tname(cp.b.type)} ${sexIcon(cp.b.sex)} <span class="muted small">niv ${cp.b.level}</span><br>
+    → <b>${tname(cp.target)}</b> <span class="muted small">gen ${cp.gen}</span></div>
+    <div style="text-align:right"><span class="pct">${pct(cp.use ? cp.p1 : cp.p0)}</span><br><span class="small ${cp.use ? 'sex-M' : 'muted'}">${cp.use ? 'avec Optimakina' : 'sans Optimakina'}</span></div></div>
+    <p class="note">${cp.use ? `${esc(cp.optiName)} conseillée : ${pct(cp.p0)} → ${pct(cp.p1)}, coût attendu par réussite ${kamas(cp.costNo)} → ${kamas(cp.costYes)} (−${Math.round(cp.gain * 100)} %).`
+      : (cp.p0 >= 1 ? 'Déjà 100 % : pas d\'Optimakina.' : `Pas d'Optimakina : ${pct(cp.p0)} → ${pct(cp.p1)} pour ${kamas(cp.price)}, gain ${cp.gain > 0 ? Math.round(cp.gain * 100) + ' %' : 'nul'} sur le coût attendu, sous le seuil de ${Math.round((S.settings.optiMinGain ?? 0.1) * 100)} %.`)}</p>
+    <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
+    ${open ? mateForm(cp.a, cp.b, cp.target, cp.use) : ''}`;
+}
+
+function mateForm(a, b, target, opti) {
+  const kids = childrenOf(a.type, b.type);
+  const maxGen = Math.max(TYPES[a.type].gen, TYPES[b.type].gen) + 1;
+  const sp = TYPES[a.type].sp;
+  const babyRow = (n) => `<div class="row small"><span>Bébé ${n} :</span>
+      <select id="bt${n}">${n === 2 ? '<option value="">aucun</option>' : ''}${kids.map(k => `<option value="${k}">${tname(k)} (cible)</option>`).join('')}<optgroup label="Autre">${typeOptions(sp, maxGen, n === 1 && !kids.length ? target : null)}</optgroup></select>
+      <select id="bs${n}"><option value="M">♂</option><option value="F">♀</option></select>
+      <select id="bb${n}">${bandOptions(null)}</select></div>`;
+  return `<div class="form" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
+    ${babyRow(1)}${babyRow(2)}
+    <div class="row small"><label><input type="checkbox" id="bopti" ${opti ? 'checked' : ''}> Optimakina utilisée</label>
+    <span class="muted">Bébé 2 seulement avec la capacité Reproducteur.</span></div>
+    <div class="row"><button class="primary small" data-act="mate">Valider</button></div></div>`;
+}
+
+// ---- Onglet Enclos ------------------------------------------------------------------------
+function viewEnclos(c) {
+  const cards = c.encs.map(e => {
+    if (!e.lot) return `<div class="card dim"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge">vide</span></div>
+      <p class="note">Jauge XP : ${fmtInt(e.xpGauge)} <button class="link small" data-act="toggle" data-k="xpg${e.n}">corriger</button></p>${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}</div>`;
+    const st = c.status[e.n], steps = lotSteps(e.lot.band), cur = steps[st.step - 1];
+    return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+      <div class="row small">${filterHint(e.lot.band)}</div>
+      <div class="instr">${cur.gauges.map(g => g.g === 'XP' ? `<div class="l">${gChip('XP')}<span>XP en cours</span></div>` : gaugeInstr(g, e)).join('')}</div>
+      <div class="small">${st.fertDone ? `<b>Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête à <b>${fmtTime(st.readyAt, c.now)}</b> (dans ${fmtDur(st.remaining)})`}
+      ${st.xp ? ` · XP gagnée ${fmtInt(st.xp.now)} · jauge ${fmtInt(st.xp.gaugeNow)}` : ''}
+      · XP du lot ${fmtInt(e.lot.xp)} (niv ≈ ${levelFromXp((e.lot.xp0 || 0) + e.lot.xp + (st.xp ? st.xp.now : 0))})</div>
+      ${groupList(e.lot.ids)}
+      <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
+      ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
+  }).join('');
+  return cards + etableCard(c);
+}
+function xpGaugeForm(e) {
+  return `<div class="form row small"><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">OK</button></div>`;
+}
+function fixForm(e) {
+  const d = new Date(e.lot.stepStart), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `<div class="form"><div class="row small"><label>Étape <select id="fstep">${[1, 2, 3].map(n => `<option ${n === e.lot.step ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label>commencée à <input type="time" id="fstart" value="${hm}"></label><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label></div>
+    <div class="row"><button class="small primary" data-act="fixLot" data-n="${e.n}">Enregistrer</button></div></div>`;
+}
+function etableCard(c) {
+  const sp = S.settings.species;
+  const rows = TYPES_BY_SP[sp].map(t => {
+    const ms = S.mounts.filter(m => m.type === t.key && !m.loc);
+    if (!ms.length) return '';
+    const fert = ms.filter(m => m.state === 'fertile'), fec = ms.filter(m => m.state === 'feconde'), ste = ms.filter(m => m.state === 'sterile');
+    const byBand = {};
+    for (const m of fert) { const k = m.band ?? '?'; (byBand[k] ||= { M: 0, F: 0 })[m.sex]++; }
+    const fertTxt = Object.entries(byBand).map(([b, n]) => `<span title="${b === '?' ? 'sérénité inconnue' : esc(bandLabel(+b))}">${b === '?' ? '?' : 'B' + (+b + 1)} ${n.M ? n.M + '♂' : ''}${n.F ? n.F + '♀' : ''}</span>`).join(' ');
+    const cnt = arr => { const m = arr.filter(x => x.sex === 'M').length, f = arr.length - m; return `${m ? m + '♂' : ''}${f ? ' ' + f + '♀' : ''}`; };
+    return `<tr><td>${tname(t.key)} <span class="muted">g${t.gen}</span></td><td>${fertTxt}</td><td>${cnt(fec)}</td><td>${cnt(ste)}</td></tr>`;
+  }).join('');
+  return `<div class="card"><div class="title"><h2>Étable · ${SPECIES[sp].plural}</h2><button class="small secondary" data-act="toggle" data-k="addm">+ monture</button></div>
+    ${ui.open === 'addm' ? addMountForm() : ''}
+    ${rows ? `<table class="grid"><tr><th>Type</th><th>Fertiles (bande)</th><th>Fécondes</th><th>Stériles</th></tr>${rows}</table>
+    <p class="note">B1 à B6 : bandes de sérénité de -5 000 à 5 000 (voir Capture). Pour corriger : bouton « + monture » (ajouter ou retirer).</p>` : '<p class="note">Étable vide.</p>'}</div>`;
+}
+function addMountForm() {
+  const sp = S.settings.species;
+  return `<div class="form"><div class="row small"><select id="amt">${typeOptions(sp, 10, null)}</select>
+    <select id="ams"><option value="M">♂</option><option value="F">♀</option></select>
+    <select id="amst"><option value="fertile">fertile</option><option value="feconde">féconde</option><option value="sterile">stérile</option></select>
+    <select id="amb">${bandOptions(null)}</select><label>niv <input class="num tiny" type="number" id="aml" value="1" min="1" max="200"></label>
+    <label>× <input class="num tiny" type="number" id="amn" value="1" min="1"></label></div>
+    <div class="row"><button class="small primary" data-act="addMount">Ajouter</button><button class="small danger" data-act="removeMounts">Retirer</button><span class="muted small">Pour corriger l'étable. Les captures se saisissent dans Capture.</span></div></div>`;
+}
+
+// ---- Onglet Lignées -------------------------------------------------------------------------
+function viewLignees(c) {
+  const p = c.plan, sp = p.sp;
+  if (p.g0 == null) return `<div class="card"><h2>Collection ${SPECIES[sp].plural} complète</h2></div>`;
+  const nodeHtml = (n, top) => {
+    const t = TYPES[n.k];
+    const tags = [];
+    if (n.created) tags.push('<span class="badge ok">créé</span>');
+    if (n.feconde) tags.push(`<span class="badge ok">${n.feconde} féconde${n.feconde > 1 ? 's' : ''}</span>`);
+    if (n.lot) tags.push(`<span class="badge info">${n.lot} en enclos</span>`);
+    if (n.etable) tags.push(`<span class="badge">${n.etable} en étable</span>`);
+    if (n.jobs > 1e-6) tags.push(`<span class="badge acc">à faire naître : ${Math.ceil(n.jobs - 1e-6)} (≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} essais)</span>`);
+    if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
+    const line = `<span class="node"><b>${tname(n.k)}</b><span class="muted small">gen ${t.gen}</span>${tags.join('')}</span>`;
+    if (!n.children.length) return `<div class="${top ? '' : 'tree'}">${line}</div>`;
+    return `<details ${top ? '' : 'open'} class="${top ? '' : 'tree'}"><summary>${line}</summary>${n.children.map(ch => nodeHtml(ch, false)).join('')}</details>`;
+  };
+  const byGen = {};
+  for (const k of p.targets) (byGen[TYPES[k].gen] ||= []).push(k);
+  const gens = Object.keys(byGen).map(Number).sort((a, b) => a - b);
+  const created = TYPES_BY_SP[sp].filter(t => (S.created || {})[t.key]).length;
+  return `<div class="card"><h2>Cibles actuelles</h2>
+    <p class="note">Les types pas encore créés des générations ${p.g0} à ${p.g0 + p.H - 1} (horizon réglable dans ⚙). Collection : ${created}/${TYPES_BY_SP[sp].length}. Niveau prévu en sortie de lot : ${p.L}.</p>
+    <p class="note">Déplie une cible pour voir le chemin jusqu'aux montures disponibles. Les quantités tiennent compte des échecs (probabilité ${pct(prob(p.L, p.L, false))} sans Optimakina, ${pct(prob(p.L, p.L, true))} avec).</p></div>`
+    + gens.map(g => `<div class="card"><h3>Génération ${g}</h3>${byGen[g].map(k => nodeHtml(tree(p, S, k), true)).join('')}</div>`).join('');
+}
+
+// ---- Onglet Capture -------------------------------------------------------------------------
+function viewCapture(c) {
+  const p = c.plan, sp = p.sp, colors = BASE_COLORS(sp);
+  const needs = colors.map(col => {
+    const k = typeKey(sp, [col]);
+    const inv = p.inv[k];
+    const have = inv ? inv.etable.M + inv.etable.F + inv.lot.M + inv.lot.F + inv.feconde.M + inv.feconde.F : 0;
+    const need = Math.ceil((p.capture[k] || 0) - 1e-6);
+    const hM = inv ? inv.etable.M + inv.lot.M + inv.feconde.M : 0, hF = have - hM;
+    let nM = Math.max(0, Math.ceil((have + need) / 2) - hM), nF = Math.max(0, Math.ceil((have + need) / 2) - hF);
+    while (nM + nF > need) { if (nM >= nF && nM > 0) nM--; else nF--; }
+    while (nM + nF < need) { if (hM + nM <= hF + nF) nM++; else nF++; }
+    return { k, col, need, nM, nF, have, created: !!(S.created || {})[k], prio: p.prio[k] || 0 };
+  }).sort((a, b) => b.need - a.need);
+  const total = needs.reduce((s, n) => s + n.need, 0);
+  const sum = `<div class="card"><h2>À capturer</h2>
+    <p class="note">Pour les cibles des générations ${p.g0 ?? '-'} à ${(p.g0 ?? 0) + p.H - 1}, en comptant les échecs prévus. Le partage mâles et femelles rééquilibre ta réserve.</p>
+    <table class="grid"><tr><th>Couleur</th><th>Il en faut encore</th><th>En réserve</th><th></th></tr>
+    ${needs.map(n => `<tr><td>${esc(n.col)}</td><td><b>${n.need}</b>${n.need ? ` <span class="muted">(${n.nM}♂ ${n.nF}♀)</span>` : ''}</td><td>${n.have}</td><td>${n.created ? '' : '<span class="badge acc">jamais capturé</span>'}</td></tr>`).join('')}
+    </table><p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / 2)}</b> filets multiplicateurs.</p></div>`;
+  const form = `<div class="card"><h2>Saisir des captures</h2>
+    <p class="note">Dans l'étable : filtre Type ${esc(SPECIES[sp].label)} et Génération 1, puis le filtre Sérénité bande par bande. Compte chaque couleur et chaque sexe, et note-les dans la colonne de la bande.</p>
+    <table class="grid"><tr><th></th>${BANDS.map(b => `<th title="${esc(bandLabel(b.id))}">B${b.id + 1}<br><span class="muted small">${esc(b.lo)}<br>${esc(b.hi)}</span></th>`).join('')}</tr>
+    ${colors.flatMap(col => ['M', 'F'].map(sx => `<tr><td>${esc(col)} ${sexIcon(sx)}</td>${BANDS.map(b => `<td><input class="num tiny" type="number" min="0" data-cap="${esc(col)}|${sx}|${b.id}"></td>`).join('')}</tr>`)).join('')}
+    </table><div class="row"><button class="primary" data-act="saveCaptures">Enregistrer les captures</button><span class="muted small" id="capmsg"></span></div></div>`;
+  return sum + form;
+}
+
+// ---- Onglet Fécondation ------------------------------------------------------------------
+function viewFecondation(c) {
+  const { couples, idle } = c.pr;
+  const list = couples.length
+    ? `<div class="card"><div class="title"><h2>Accouplements à faire</h2><span class="badge ok">${couples.length}</span></div>
+      <p class="note">Classés par priorité : d'abord ce qui fait avancer la génération la plus haute. Coût attendu par réussite = valeur des deux parents (+ Optimakina) ÷ probabilité.</p>
+      ${couples.map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
+    : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
+  const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupList(idle.map(m => m.id))}
+    <div class="row"><button class="small secondary" data-act="toggle" data-k="free">Accouplement libre</button></div>${ui.open === 'free' ? freeMateForm() : ''}</div>` : '';
+  return list + idleHtml;
+}
+function freeMateForm() {
+  const fec = S.mounts.filter(m => m.state === 'feconde' && !m.loc);
+  const opt = fec.map(m => `<option value="${m.id}">${tname(m.type)} ${m.sex === 'M' ? '♂' : '♀'} niv ${m.level}</option>`).join('');
+  const a = +(ui.freeA || fec[0]?.id), b = +(ui.freeB || fec[1]?.id);
+  const ma = fec.find(m => m.id === a), mb = fec.find(m => m.id === b);
+  return `<div class="form"><div class="row small"><select id="fa">${opt}</select> × <select id="fb">${opt}</select><button class="small" data-act="freePick">Choisir</button></div>
+    ${ma && mb && ui.freeA ? mateForm(ma, mb, childrenOf(ma.type, mb.type)[0], false) : ''}</div>`;
+}
+
+// ---- Onglet Recyclage ----------------------------------------------------------------------
+function viewRecyclage(c) {
+  const sug = c.clones.length ? `<div class="card"><h2>Clonages conseillés</h2>
+    <p class="note">Deux stériles de même génération donnent une monture fertile, l'une des deux au hasard (couleur et sexe), jauges à zéro.</p>
+    ${c.clones.map(cl => {
+      const key = 'cl' + cl.a.id + '-' + cl.b.id;
+      return `<div class="row"><span class="grow">${tname(cl.a.type)} ${sexIcon(cl.a.sex)} + ${tname(cl.b.type)} ${sexIcon(cl.b.sex)} <span class="muted small">gen ${cl.gen}${cl.both ? ' · les deux issues sont utiles' : ' · une issue sur deux utile'}</span></span>
+        <button class="small ok" data-act="toggle" data-k="${key}">${ui.open === key ? 'Fermer' : 'Fait'}</button></div>
+        ${ui.open === key ? `<div class="form" data-a="${cl.a.id}" data-b="${cl.b.id}"><div class="row small">Résultat :
+          <select id="ck"><option value="a">${tname(cl.a.type)} ${cl.a.sex === 'M' ? '♂' : '♀'}</option><option value="b">${tname(cl.b.type)} ${cl.b.sex === 'M' ? '♂' : '♀'}</option></select>
+          <select id="cb">${bandOptions(null)}</select><label>niv <input class="num tiny" type="number" id="cl" min="1" max="200"></label></div>
+          <div class="row"><button class="small primary" data-act="clone">Valider</button></div></div>` : ''}`;
+    }).join('')}</div>` : '';
+  const st = S.mounts.filter(m => m.state === 'sterile');
+  const groups = {};
+  for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
+  const list = `<div class="card"><h2>Stériles</h2>${st.length ? `<table class="grid"><tr><th>Type</th><th>Nb</th><th></th></tr>${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => `<tr><td>${tname(g[0].type)} ${sexIcon(g[0].sex)} <span class="muted">g${TYPES[g[0].type].gen}</span></td><td>${g.length}</td><td><button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire 1</button></td></tr>`).join('')}</table>
+    <p class="note">Extraire : la monture disparaît contre des ressources (autant que sa génération, à partir de la gen 2).</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
+  const stats = `<div class="card"><h2>Compteurs</h2><div class="kpis">
+    <div class="kpi"><div class="v">${S.stats.births}</div><div class="l">naissances (succès : 1 000)</div><div class="bar"><i style="width:${Math.min(100, S.stats.births / 10)}%"></i></div></div>
+    <div class="kpi"><div class="v">${S.stats.matings ? pct(S.stats.matingsOk / S.stats.matings) : '-'}</div><div class="l">réussite des accouplements</div></div>
+    <div class="kpi"><div class="v">${S.stats.clones}</div><div class="l">clonages</div></div></div></div>`;
+  return sug + list + stats;
+}
+
+// ---- Onglet Collection ------------------------------------------------------------------
+function viewCollection() {
+  const sp = ui.colSp || S.settings.species;
+  const types = TYPES_BY_SP[sp];
+  const byGen = {};
+  for (const t of types) (byGen[t.gen] ||= []).push(t);
+  const done = types.filter(t => (S.created || {})[t.key]).length;
+  return `<div class="card"><div class="title"><h2>Collection</h2><select id="colsp">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${v.plural}</option>`).join('')}</select></div>
+    <p class="note">${done}/${types.length} types créés. Un clic sur une étiquette corrige l'état (créé / pas créé).</p>
+    <div class="bar"><i style="width:${(100 * done / types.length).toFixed(1)}%"></i></div></div>`
+    + Object.entries(byGen).map(([g, ts]) => {
+      const d = ts.filter(t => (S.created || {})[t.key]).length;
+      return `<div class="card"><h3>Génération ${g} · ${d}/${ts.length}</h3><div class="chips">${ts.map(t => `<span class="chip ${(S.created || {})[t.key] ? 'ok' : ''}" data-act="toggleCreated" data-k="${t.key}">${esc(t.name)}</span>`).join('')}</div></div>`;
+    }).join('');
+}
+
+// ---- Réglages -----------------------------------------------------------------------------------
+function viewSettings() {
+  const s = S.settings, sp = s.species;
+  const std = stdLot(s);
+  return `<div class="card"><h2>Réglages</h2>
+    <div class="row"><label>Espèce travaillée <select id="s-species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${v.plural}</option>`).join('')}</select></label></div>
+    <div class="row"><label>Enclos débloqués <select id="s-enclos">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === s.enclosCount ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <span class="muted small">niveaux 1, 40, 80, 120, 160, 200</span></div>
+    <div class="row"><label>Horizon des cibles <select id="s-horizon">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
+    <div class="row"><label>Carburant de la jauge XP <select id="s-xpfuel">${Object.entries(FUELS).map(([k, f]) => `<option value="${k}" ${k === s.xpFuel ? 'selected' : ''}>${f.label} (jusqu'à ${fmtInt(f.cap)})</option>`).join('')}</select></label></div>
+    <p class="note">Avec ce carburant, un lot sort au niveau ${std.level} environ (${fmtInt(std.xp)} XP en deux étapes de 12 h). Estimation : la courbe d'XP n'est connue qu'aux niveaux 2, 100 et 200.</p>
+    <div class="row"><label>Valeur d'une gen 1 capturée <input class="num" type="number" id="s-g1" value="${s.gen1Value}"> kamas</label></div>
+    <div class="row"><label>Carburant par monture rendue féconde <input class="num" type="number" id="s-fert" value="${s.fertCost}"> kamas</label></div>
+    <div class="row"><label>Optimakina seulement si elle baisse le coût d'au moins <input class="num tiny" type="number" id="s-ogain" value="${Math.round((s.optiMinGain ?? 0.1) * 100)}"> %</label></div>
+    <p class="note">Ces valeurs servent à décider quand l'Optimakina est rentable : on compare le coût attendu par réussite (valeur des parents ÷ probabilité) avec et sans. Le seuil évite d'en utiliser pour un gain marginal.</p>
+    <h3>Prix des Optimakina (${esc(SPECIES[sp].plural)})</h3>
+    <table class="grid"><tr><th>Génération</th><th>Prix (kamas)</th><th>Craft</th></tr>${[2, 3, 4, 5, 6, 7, 8, 9, 10].map(g => `<tr><td>${g}</td><td><input class="num" type="number" data-opti="${g}" value="${s.optiPrices?.[sp]?.[g] ?? ''}"></td><td class="muted">niv ${OPTI_CRAFT_LEVEL[g]}</td></tr>`).join('')}</table>
+    <div class="row"><button class="primary" data-act="saveSettings">Enregistrer</button></div></div>
+    <div class="card"><h2>Sauvegarde</h2><div class="row"><button data-act="export">Exporter (JSON)</button><label class="small"><input type="file" id="import" accept="application/json" class="hidden"><span class="link" style="cursor:pointer" data-act="pickImport">Importer…</span></label>
+    <span class="spacer"></span><button class="danger small" data-act="reset">Tout effacer</button></div></div>
+    <div class="card"><h2>Journal</h2><ul class="plain log">${S.log.slice(0, 40).map(l => `<li>${fmtTime(l.ts)} · ${esc(l.text)}</li>`).join('') || '<li>vide</li>'}</ul></div>`;
+}
+
+// ---- Rendu général -------------------------------------------------------------------------
+const VIEWS = { taches: viewTaches, enclos: viewEnclos, lignees: viewLignees, capture: viewCapture, fecondation: viewFecondation, recyclage: viewRecyclage, collection: viewCollection, settings: viewSettings };
+function render() {
+  const now = Date.now();
+  const c = context(now);
+  const main = $('#main');
+  const scroll = (root.scrollingElement || document.documentElement).scrollTop;
+  main.innerHTML = VIEWS[ui.view](c);
+  (root.scrollingElement || document.documentElement).scrollTop = scroll;
+  root.body.className = 'view-' + ui.view + (root !== document ? ' pip' : '');
+  const readyN = c.encs.filter(e => e.lot && c.status[e.n].fertDone).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0);
+  for (const b of root.querySelectorAll('#tabs button')) {
+    b.classList.toggle('on', b.dataset.view === ui.view);
+    if (b.dataset.view === 'taches') b.innerHTML = 'Tâches' + (readyN ? `<span class="cnt">${readyN}</span>` : '');
+  }
+  $('#settings-btn').classList.toggle('on', ui.view === 'settings');
+  $('#species-badge').textContent = SPECIES[S.settings.species].plural + ' · ' + S.settings.enclosCount + ' enclos';
+  $('#undo').disabled = !undoStack.length;
+}
+
+// Heure saisie « à HH:MM » → horodatage (aujourd'hui, ou hier si dans le futur)
+function atFrom(id) {
+  const v = $(id)?.value;
+  if (!v) return undefined;
+  const [h, m] = v.split(':').map(Number);
+  const d = new Date(); d.setHours(h, m, 0, 0);
+  if (d.getTime() > Date.now() + 60e3) d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+
+function onClick(ev) {
+  const t = ev.target.closest('[data-act], #tabs button, #settings-btn, #undo');
+  if (!t) return;
+  if (t.closest('#tabs') && t.dataset.view) { ui.view = t.dataset.view; ui.open = null; render(); return; }
+  if (t.id === 'settings-btn') { ui.view = ui.view === 'settings' ? 'taches' : 'settings'; render(); return; }
+  if (t.id === 'undo') { if (undoStack.length) { S = undoStack.pop(); save(S); render(); } return; }
+  const a = t.dataset.act, n = +t.dataset.n;
+  const c = () => context(Date.now());
+  switch (a) {
+    case 'goto': ui.view = t.dataset.view; ui.open = null; render(); break;
+    case 'toggle': ui.open = ui.open === t.dataset.k ? null : t.dataset.k; render(); break;
+    case 'advance': {
+      const lvl = +($('#lvl' + n)?.value || 0) || undefined;
+      run('advance', { n, at: atFrom('#at' + n), level: lvl }, atFrom('#at' + n));
+      break;
+    }
+    case 'startLot': {
+      const l = c().lots.find(x => x.n === n);
+      if (l && l.band != null) run('startLot', { n, band: l.band, ids: l.ids });
+      break;
+    }
+    case 'cancelLot': if (confirm(`Annuler le lot de l'enclos ${n} ? Les montures retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) run('cancelLot', { n }); break;
+    case 'fixLot': {
+      const step = +$('#fstep').value; const v = $('#fstart').value;
+      const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0);
+      if (d.getTime() > Date.now() + 60e3) d.setDate(d.getDate() - 1);
+      run('setStep', { n, step, stepStart: d.getTime() });
+      run('setXpGauge', { n, value: +$('#xpg').value });
+      ui.open = null; render(); break;
+    }
+    case 'setXpGauge': run('setXpGauge', { n, value: +$('#xpg').value }); ui.open = null; render(); break;
+    case 'mate': {
+      const f = t.closest('.form');
+      const babies = [];
+      for (const i of [1, 2]) {
+        const type = f.querySelector('#bt' + i).value; if (!type) continue;
+        const band = f.querySelector('#bb' + i).value;
+        babies.push({ type, sex: f.querySelector('#bs' + i).value, band: band === '' ? null : +band });
+      }
+      if (babies.some(b => b.band == null) && !confirm('Sérénité du bébé non renseignée : il ne pourra pas être placé dans un lot tant qu\'elle manque. Continuer ?')) return;
+      ui.open = null; ui.freeA = ui.freeB = null;
+      run('mate', { aId: +f.dataset.a, bId: +f.dataset.b, babies, opti: f.querySelector('#bopti').checked, target: f.dataset.target || null });
+      break;
+    }
+    case 'freePick': ui.freeA = $('#fa').value; ui.freeB = $('#fb').value; render(); break;
+    case 'clone': {
+      const f = t.closest('.form'), band = f.querySelector('#cb').value;
+      ui.open = null;
+      run('clone', { aId: +f.dataset.a, bId: +f.dataset.b, keep: f.querySelector('#ck').value, band: band === '' ? null : +band, level: +f.querySelector('#cl').value || undefined });
+      break;
+    }
+    case 'extract': run('extract', { id: +t.dataset.id }); break;
+    case 'saveCaptures': {
+      const sp = S.settings.species; let total = 0;
+      const inputs = [...root.querySelectorAll('[data-cap]')].filter(i => +i.value > 0);
+      if (!inputs.length) { $('#capmsg').textContent = 'Rien à enregistrer.'; return; }
+      undoStack.push(S);
+      for (const i of inputs) {
+        const [col, sex, band] = i.dataset.cap.split('|');
+        S = act(S, 'capture', { type: typeKey(sp, [col]), sex, band: +band, n: +i.value });
+        total += +i.value;
+      }
+      save(S); render(); $('#capmsg').textContent = `${total} captures enregistrées.`;
+      break;
+    }
+    case 'addMount': {
+      const nb = Math.max(1, +$('#amn').value || 1), band = $('#amb').value;
+      undoStack.push(S);
+      for (let i = 0; i < nb; i++) S = act(S, 'addMount', { type: $('#amt').value, sex: $('#ams').value, state: $('#amst').value, band: band === '' ? null : +band, level: +$('#aml').value || 1 });
+      save(S); ui.open = null; render(); break;
+    }
+    case 'removeMounts': {
+      const band = $('#amb').value;
+      run('removeMounts', { type: $('#amt').value, sex: $('#ams').value, state: $('#amst').value, band: band === '' ? null : +band, n: Math.max(1, +$('#amn').value || 1) });
+      ui.open = null; render(); break;
+    }
+    case 'toggleCreated': {
+      const k = t.dataset.k, v = !(S.created || {})[k];
+      if (confirm(`${v ? 'Marquer' : 'Retirer'} ${TYPES[k].name} ${v ? 'comme créé' : 'des types créés'} ?`)) run('setCreated', { type: k, value: v });
+      break;
+    }
+    case 'saveSettings': {
+      const sp = $('#s-species').value;
+      run('settings', { species: sp, enclosCount: +$('#s-enclos').value, horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, gen1Value: +$('#s-g1').value || 0, fertCost: +$('#s-fert').value || 0, optiMinGain: Math.max(0, +$('#s-ogain').value || 0) / 100 });
+      for (const i of root.querySelectorAll('[data-opti]')) if (i.value !== '') S = act(S, 'optiPrice', { sp: S.settings.species, gen: +i.dataset.opti, price: +i.value });
+      save(S); render(); break;
+    }
+    case 'export': {
+      const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob), aEl = document.createElement('a');
+      aEl.href = url; aEl.download = `elevage-dofus-${new Date().toISOString().slice(0, 10)}.json`; aEl.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); break;
+    }
+    case 'pickImport': $('#import').click(); break;
+    case 'reset': if (confirm('Effacer toutes les données de l\'élevage dans ce navigateur ? Exporte avant si besoin.')) { undoStack.push(S); S = newState(); save(S); render(); } break;
+  }
+}
+function onChange(ev) {
+  if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
+  if (ev.target.id === 'import') {
+    const f = ev.target.files[0]; if (!f) return;
+    f.text().then(txt => { try { undoStack.push(S); S = migrate(JSON.parse(txt)); save(S); render(); } catch (e) { alert('Fichier illisible : ' + e.message); } });
+  }
+}
+function bind(doc) { doc.addEventListener('click', onClick); doc.addEventListener('change', onChange); }
+bind(document);
+
+// ---- Fenêtre flottante (Document Picture-in-Picture, Chrome/Edge) ----------------
+const pipBtn = document.querySelector('#pip');
+const ICONE_PIP = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="8" width="5" height="4" rx=".8" fill="currentColor"/></svg>';
+const ICONE_RAMENER = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11.5 5.5 6.5 10.5M6.5 6.5v4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const iconePip = on => { pipBtn.innerHTML = on ? ICONE_RAMENER : ICONE_PIP; pipBtn.classList.toggle('on', on); pipBtn.title = on ? 'Ramener l\'outil dans la page' : 'Fenêtre flottante : l\'outil reste au-dessus du jeu (Chrome, Edge)'; };
+iconePip(false);
+if ('documentPictureInPicture' in window) pipBtn.classList.remove('hidden');
+pipBtn.onclick = async () => {
+  if (root !== document) { window.documentPictureInPicture.window?.close(); return; }
+  let pip;
+  try { pip = await window.documentPictureInPicture.requestWindow({ width: 400, height: 800 }); }
+  catch (e) { alert('Fenêtre flottante indisponible : ' + e.message); return; }
+  for (const ss of document.styleSheets) {
+    try { const st = pip.document.createElement('style'); st.textContent = [...ss.cssRules].map(r => r.cssText).join('\n'); pip.document.head.appendChild(st); }
+    catch { const link = pip.document.createElement('link'); link.rel = 'stylesheet'; link.href = ss.href; pip.document.head.appendChild(link); }
+  }
+  pip.document.title = 'Élevage Dofus';
+  const parts = ['header.top', 'nav.tabs', 'main'].map(sel => document.querySelector(sel));
+  const placeholder = document.createElement('div');
+  placeholder.className = 'card pip-placeholder';
+  placeholder.innerHTML = '<p>L\'outil est ouvert dans la fenêtre flottante.</p><p class="muted small">Ferme-la pour le ramener ici.</p>';
+  document.body.insertBefore(placeholder, document.querySelector('footer'));
+  parts.forEach(el => pip.document.body.appendChild(el));
+  root = pip.document; bind(pip.document);
+  iconePip(true); render();
+  pip.addEventListener('pagehide', () => {
+    parts.forEach(el => document.body.insertBefore(el, placeholder));
+    placeholder.remove(); root = document; iconePip(false); render();
+  });
+};
+
+// Rafraîchit les échéances toutes les 30 s (sans toucher à un formulaire ouvert)
+setInterval(() => { if (!ui.open && !(root.activeElement && /INPUT|SELECT/.test(root.activeElement.tagName))) render(); }, 30000);
+window.addEventListener('storage', e => { if (e.key === 'elevage-dofus-v1') { S = load(); render(); } });
+render();

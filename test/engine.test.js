@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TYPES, TYPES_BY_SP, BANDS } from '../src/data.js';
+import { compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus } from '../src/engine.js';
+import { newState, act } from '../src/store.js';
+
+test('catalogue : nombres de types par espèce', () => {
+  assert.equal(TYPES_BY_SP.muldo.length, 120);
+  assert.equal(TYPES_BY_SP.dragodinde.length, 66);
+  assert.equal(TYPES_BY_SP.volkorne.length, 120);
+});
+
+test('doses en tailles de carburant', () => {
+  assert.deepEqual(compose(22000).map(c => [c.size, c.n]), [['Gigantesque', 2], ['Minuscule', 1]]);
+  assert.deepEqual(compose(6000).map(c => [c.size, c.n]), [['Normal', 1]]);
+});
+
+test('jauge d\'XP : 12 h aux Philtres ≈ 73 000, aux Potions ≈ 100 000', () => {
+  assert.ok(Math.abs(xpDrain(140000, 43200).consumed - 73200) < 50);
+  assert.ok(Math.abs(xpDrain(180000, 43200).consumed - 99733) < 50);
+  assert.deepEqual(xpRefill(66800, 'philtre').parts, [{ fuel: 'extrait', pts: 12000 }, { fuel: 'philtre', pts: 60000 }]);
+  assert.deepEqual(xpRefill(0, 'philtre').parts, [{ fuel: 'extrait', pts: 80000 }, { fuel: 'philtre', pts: 60000 }]);
+});
+
+test('niveaux : points connus', () => {
+  assert.equal(levelFromXp(19), 2);
+  assert.equal(levelFromXp(172668), 100);
+  assert.equal(levelFromXp(867582), 200);
+  assert.equal(levelFromXp(xpForLevel(150)), 150);
+  assert.ok(stdLot({ xpFuel: 'potion' }).level >= 100);
+});
+
+test('probabilité : 30 % + 0,15 %/niveau + 20 % Optimakina, plafonnée', () => {
+  assert.equal(prob(100, 100, true), 0.8);
+  assert.equal(prob(200, 134, true), 1);
+  assert.equal(prob(200, 200, true), 1);
+});
+
+test('plan de lot : chaque monture reste dans la plage de la jauge qu\'elle remplit', () => {
+  for (const b of BANDS) {
+    const [lo, hi] = bandAfterLot(b.id);
+    if (b.sign < 0) { assert.ok(lo >= 0 && hi <= 2000, `bande ${b.id} : amour`); }
+    else { assert.ok(lo >= -2000 && hi <= -1, `bande ${b.id} : endurance`); }
+    // Pendant l'étape 2, la monture la plus éloignée doit avoir 20 000 de maturité
+    const far = b.sign < 0 ? b.lo : b.hi;
+    const delay = Math.max(0, Math.abs(far) - 2000);
+    assert.ok(b.bleue - delay >= 20000, `bande ${b.id} : maturité`);
+    assert.equal(lotSteps(b.id).length, 3);
+  }
+});
+
+test('scénario : captures → lot → 3 étapes → accouplement → naissance', () => {
+  let s = newState();
+  const t0 = Date.UTC(2026, 11, 1, 7, 0);
+  // Pas encore de capture : il faut capturer les 5 couleurs
+  let plan = buildPlan(s);
+  assert.equal(plan.g0, 1);
+  assert.ok(Object.keys(plan.capture).length === 5);
+  // 2 Doré ♂, 2 Pourpre ♀ en bande 2, 1 Indigo ♀ en bande 4
+  s = act(s, 'capture', { type: 'muldo:Doré', sex: 'M', band: 2, n: 2 }, t0);
+  s = act(s, 'capture', { type: 'muldo:Pourpre', sex: 'F', band: 2, n: 2 }, t0);
+  s = act(s, 'capture', { type: 'muldo:Indigo', sex: 'F', band: 4, n: 1 }, t0);
+  assert.ok(s.created['muldo:Doré']);
+  plan = buildPlan(s);
+  assert.equal(plan.g0, 1); // Ebène et Orchidée pas encore capturés
+  const lots = chooseLots(s, plan, [1]);
+  assert.equal(lots[0].band, 2);
+  assert.equal(lots[0].ids.length, 4);
+  s = act(s, 'startLot', { n: 1, band: 2, ids: lots[0].ids }, t0);
+  let enc = s.enclos[0];
+  assert.equal(enc.xpGauge, 140000);
+  let st = stepStatus(enc, t0 + 3600e3, s.settings);
+  assert.equal(st.fertDone, false);
+  st = stepStatus(enc, t0 + 20000e3, s.settings);
+  assert.equal(st.fertDone, true);
+  s = act(s, 'advance', { n: 1 }, t0 + 12 * 3600e3);
+  s = act(s, 'advance', { n: 1 }, t0 + 24 * 3600e3);
+  s = act(s, 'advance', { n: 1 }, t0 + 36 * 3600e3);
+  const fec = s.mounts.filter(m => m.state === 'feconde');
+  assert.equal(fec.length, 4);
+  assert.ok(fec[0].level > 80 && fec[0].level < 100, 'niveau ~90 aux Philtres');
+  plan = buildPlan(s);
+  const { couples } = pairings(s, plan);
+  assert.ok(couples.some(c => c.target === 'muldo:Doré|Pourpre'));
+  const c = couples.find(c => c.target === 'muldo:Doré|Pourpre');
+  s = act(s, 'mate', { aId: c.a.id, bId: c.b.id, babies: [{ type: 'muldo:Doré|Pourpre', sex: 'F', band: 3 }], opti: true }, t0 + 37 * 3600e3);
+  assert.ok(s.created['muldo:Doré|Pourpre']);
+  assert.equal(s.mounts.filter(m => m.state === 'sterile').length, 2);
+  assert.equal(s.stats.births, 1);
+});
+
+test('Optimakina : choisie quand elle fait baisser le coût attendu', () => {
+  const cheap = optiChoice({ gen: 3, L1: 90, L2: 90, parentsValue: 60000, price: 8498 });
+  assert.ok(cheap.use);
+  const pricey = optiChoice({ gen: 2, L1: 90, L2: 90, parentsValue: 19000, price: 6077, minGain: 0.1 });
+  assert.ok(!pricey.use);
+});

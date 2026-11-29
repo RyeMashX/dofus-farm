@@ -1,0 +1,140 @@
+// État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
+import { TYPES, OPTI_PRICES_DEFAULT, FUELS, bandOf } from './data.js';
+import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot } from './engine.js';
+
+export const STORAGE_KEY = 'elevage-dofus-v1';
+
+export function newState() {
+  return {
+    version: 1,
+    nextId: 1,
+    settings: {
+      species: 'muldo', enclosCount: 3, horizon: 3, xpFuel: 'philtre',
+      gen1Value: 5000, fertCost: 4500, optiMinGain: 0.1,
+      optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: { ...OPTI_PRICES_DEFAULT }, volkorne: { ...OPTI_PRICES_DEFAULT } },
+    },
+    mounts: [],
+    enclos: [1, 2, 3, 4, 5, 6].map(n => ({ n, lot: null, xpGauge: 0 })),
+    created: {},
+    stats: { births: 0, captures: 0, clones: 0, extractions: 0, matings: 0, matingsOk: 0 },
+    log: [],
+  };
+}
+
+const clone = o => (typeof structuredClone === 'function' ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
+const newMount = (s, m) => ({ id: s.nextId++, state: 'fertile', loc: 0, level: 1, xp: 0, band: null, ...m });
+const log = (s, now, text) => { s.log.unshift({ ts: now, text }); s.log.length = Math.min(s.log.length, 200); };
+
+export function act(state, type, p = {}, now = Date.now()) {
+  const s = clone(state);
+  const enc = p.n ? s.enclos[p.n - 1] : null;
+  switch (type) {
+    case 'capture': {
+      for (let i = 0; i < (p.n || 1); i++) s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, origin: 'capture' }));
+      s.created[p.type] ||= now;
+      s.stats.captures += p.n || 1;
+      log(s, now, `${p.n || 1} capture(s) : ${TYPES[p.type].name} ${p.sex === 'M' ? '♂' : '♀'}`);
+      break;
+    }
+    case 'addMount': {
+      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: 'manuel' }));
+      if (p.created !== false) s.created[p.type] ||= now;
+      break;
+    }
+    case 'removeMount': s.mounts = s.mounts.filter(m => m.id !== p.id); break;
+    case 'editMount': { const m = s.mounts.find(x => x.id === p.id); if (m) Object.assign(m, p.patch); break; }
+    case 'startLot': {
+      const ids = new Set(p.ids);
+      const ms = s.mounts.filter(m => ids.has(m.id));
+      for (const m of ms) m.loc = p.n;
+      const fill = xpRefill(enc.xpGauge, s.settings.xpFuel);
+      enc.xpGauge = fill.after;
+      enc.lot = { band: p.band, ids: [...ids], step: 1, stepStart: now, xp: 0, xp0: Math.min(...ms.map(m => m.xp || 0)), startedAt: now };
+      log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
+      break;
+    }
+    case 'advance': {
+      const lot = enc.lot; if (!lot) break;
+      const at = p.at ?? now;
+      const elapsed = Math.max(0, (at - lot.stepStart) / 1000);
+      if (lot.step === 1 || lot.step === 3) {
+        const d = xpDrain(enc.xpGauge, elapsed);
+        lot.xp += d.consumed; enc.xpGauge = d.level;
+      }
+      if (lot.step < 3) {
+        lot.step++; lot.stepStart = at;
+        if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
+        log(s, at, `Enclos ${p.n} : étape ${lot.step}`);
+      } else {
+        const [lo] = bandAfterLot(lot.band);
+        for (const m of s.mounts.filter(m => lot.ids.includes(m.id))) {
+          m.loc = 0; m.state = 'feconde'; m.xp = (m.xp || 0) + lot.xp;
+          m.level = p.level || levelFromXp(m.xp); m.band = bandOf(lo);
+        }
+        log(s, at, `Enclos ${p.n} : lot terminé, ${lot.ids.length} montures fécondes`);
+        enc.lot = null;
+      }
+      break;
+    }
+    case 'cancelLot': {
+      if (!enc.lot) break;
+      for (const m of s.mounts.filter(m => enc.lot.ids.includes(m.id))) m.loc = 0;
+      log(s, now, `Enclos ${p.n} : lot annulé`);
+      enc.lot = null;
+      break;
+    }
+    case 'setStep': { if (enc.lot) { enc.lot.step = p.step; enc.lot.stepStart = p.stepStart ?? enc.lot.stepStart; } break; }
+    case 'setXpGauge': enc.xpGauge = Math.max(0, Math.min(200000, p.value)); break;
+    case 'mate': {
+      const a = s.mounts.find(m => m.id === p.aId), b = s.mounts.find(m => m.id === p.bId);
+      if (!a || !b) break;
+      a.state = b.state = 'sterile';
+      for (const bb of p.babies || []) {
+        s.mounts.push(newMount(s, { type: bb.type, sex: bb.sex, band: bb.band ?? null, origin: 'naissance' }));
+        s.created[bb.type] ||= now;
+        s.stats.births++;
+      }
+      s.stats.matings++;
+      if (p.target && (p.babies || []).some(x => x.type === p.target)) s.stats.matingsOk++;
+      log(s, now, `Accouplement ${TYPES[a.type].name} × ${TYPES[b.type].name} → ${(p.babies || []).map(x => TYPES[x.type].name).join(', ') || '?'}${p.opti ? ' (Optimakina)' : ''}`);
+      break;
+    }
+    case 'clone': {
+      const a = s.mounts.find(m => m.id === p.aId), b = s.mounts.find(m => m.id === p.bId);
+      if (!a || !b) break;
+      const keep = p.keep === 'b' ? b : a;
+      s.mounts = s.mounts.filter(m => m.id !== a.id && m.id !== b.id);
+      const level = p.level || keep.level || 1;
+      s.mounts.push(newMount(s, { type: keep.type, sex: keep.sex, band: p.band ?? null, level, xp: xpForLevel(level), origin: 'clone' }));
+      s.stats.clones++;
+      log(s, now, `Clonage → ${TYPES[keep.type].name}`);
+      break;
+    }
+    case 'removeMounts': {
+      const match = s.mounts.filter(m => m.type === p.type && m.sex === p.sex && m.state === p.state && !m.loc && (p.band == null || m.band === p.band));
+      const drop = new Set(match.slice(-(p.n || 1)).map(m => m.id));
+      s.mounts = s.mounts.filter(m => !drop.has(m.id));
+      break;
+    }
+    case 'extract': { s.mounts = s.mounts.filter(m => m.id !== p.id); s.stats.extractions++; break; }
+    case 'settings': Object.assign(s.settings, p); break;
+    case 'optiPrice': ((s.settings.optiPrices[p.sp] ||= {})[p.gen] = p.price); break;
+    case 'setCreated': if (p.value) s.created[p.type] ||= now; else delete s.created[p.type]; break;
+    default: throw new Error('Action inconnue : ' + type);
+  }
+  return s;
+}
+
+export function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return newState();
+    return migrate(JSON.parse(raw));
+  } catch { return newState(); }
+}
+export function migrate(s) {
+  const base = newState();
+  return { ...base, ...s, settings: { ...base.settings, ...(s.settings || {}) }, stats: { ...base.stats, ...(s.stats || {}) } };
+}
+export function save(s) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} }
+export const FUEL_LABEL = k => FUELS[k]?.label ?? k;

@@ -1,0 +1,11 @@
+{
+  "name": "dofus-farm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Élevage Dofus : lots d'enclos, accouplements et lignées jusqu'à la génération 10",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "serve": "python3 -m http.server 8080"
+  }
+}

@@ -1,0 +1,381 @@
+// Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
+import {
+  TYPES, TYPES_BY_SP, BANDS, FERT_MAX, STEP_REF, XP_TIERS, FUELS, SIZES, XP_LEVEL_100, XP_LEVEL_200, XP_LEVEL_2,
+  OPTI_BONUS, OPTI_PRICES_DEFAULT, pairId, CHILDREN_OF,
+} from './data.js';
+
+// ---- Formats ---------------------------------------------------------------------------
+export function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  if (h === 0) return `${m} min`;
+  return `${h} h ${String(m).padStart(2, '0')}`;
+}
+export function fmtTime(ts, now = Date.now()) {
+  const d = new Date(ts), n = new Date(now);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(n)) / 86400000);
+  if (diff === 0) return hm;
+  if (diff === 1) return 'demain ' + hm;
+  if (diff === 2) return 'après-demain ' + hm;
+  if (diff === -1) return 'hier ' + hm;
+  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }) + ' ' + hm;
+}
+
+// ---- Carburants -------------------------------------------------------------------------
+// Décompose une dose (multiple de 2 000) en tailles : Gigantesques puis une taille d'appoint.
+export function compose(points) {
+  let rest = Math.max(0, Math.round(points / 2000) * 2000);
+  const out = [];
+  for (const [name, size] of SIZES) {
+    const n = Math.floor(rest / size);
+    if (n > 0) { out.push({ size: name, n, pts: n * size }); rest -= n * size; }
+  }
+  return out;
+}
+export const composeText = (points, fuel = 'Extrait') =>
+  compose(points).map(c => `${c.n} ${c.size}${c.n > 1 ? 's' : ''}`).join(' + ') + (points > 0 ? ` · ${fuel}` : '');
+
+// ---- Jauge d'XP de l'enclos -------------------------------------------------------------
+const rateAt = level => XP_TIERS.find(([floor]) => level > floor)?.[1] ?? 0;
+// Vide la jauge pendant `secs` secondes à partir de `level` : chaque monture gagne ce qui est consommé.
+export function xpDrain(level, secs) {
+  let lvl = Math.max(0, level), t = Math.max(0, secs), consumed = 0;
+  while (t > 1e-9 && lvl > 0) {
+    const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
+    const tToFloor = (lvl - floor) / r;
+    const dt = Math.min(t, tToFloor);
+    lvl -= dt * r; consumed += dt * r; t -= dt;
+  }
+  return { consumed, level: lvl };
+}
+// Temps pour consommer `pts` points depuis `level`
+export function xpTimeFor(level, pts) {
+  let lvl = level, need = pts, t = 0;
+  while (need > 1e-9 && lvl > 0) {
+    const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
+    const take = Math.min(need, lvl - floor);
+    t += take / r; lvl -= take; need -= take;
+  }
+  return need > 1e-9 ? Infinity : t;
+}
+// Remplissage de la jauge d'XP jusqu'au plafond du carburant choisi : points par carburant (au moins cher possible)
+export function xpRefill(current, fuelKey) {
+  const cap = FUELS[fuelKey]?.cap ?? FUELS.philtre.cap;
+  const tiers = [['extrait', 0, 80000], ['philtre', 80000, 140000], ['potion', 140000, 180000], ['elixir', 180000, 200000]];
+  const parts = [];
+  for (const [f, lo, hi] of tiers) {
+    const top = Math.min(hi, cap);
+    if (top <= lo) continue;
+    const pts = Math.floor(Math.max(0, top - Math.max(current, lo)) / 2000) * 2000;
+    if (pts > 0) parts.push({ fuel: f, pts });
+  }
+  const total = parts.reduce((s, p) => s + p.pts, 0);
+  return { cap, parts, after: current + total };
+}
+
+// ---- Niveau des montures -----------------------------------------------------------------
+// Seuls trois points sont connus (niveau 2 : 19 XP, 100 : 172 668, 200 : 867 582).
+// Entre eux : deux lois de puissance raccordées au niveau 100. C'est une estimation.
+const K1 = Math.log(XP_LEVEL_100 / XP_LEVEL_2) / Math.log(99);
+const K2 = Math.log(XP_LEVEL_200 / XP_LEVEL_100) / Math.log(199 / 99);
+const C2 = XP_LEVEL_100 / Math.pow(99, K2);
+export function xpForLevel(L) {
+  if (L <= 1) return 0;
+  if (L <= 100) return XP_LEVEL_2 * Math.pow(L - 1, K1);
+  return C2 * Math.pow(L - 1, K2);
+}
+export function levelFromXp(xp) {
+  if (xp <= 0) return 1;
+  if (xp >= XP_LEVEL_200) return 200;
+  const L = xp <= XP_LEVEL_100 ? 1 + Math.pow(xp / XP_LEVEL_2, 1 / K1) : 1 + Math.pow(xp / C2, 1 / K2);
+  return Math.max(1, Math.min(200, Math.floor(L + 1e-9)));
+}
+
+// ---- Probabilité de la génération cible ----------------------------------------------------
+export const prob = (L1, L2, opti) => Math.min(1, 0.30 + 0.0015 * ((L1 || 1) + (L2 || 1)) + (opti ? OPTI_BONUS : 0));
+
+// Niveau atteint par un lot standard : deux étapes d'XP de 12 h avec la jauge remplie au plafond du carburant
+export function stdLot(settings) {
+  const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
+  const xp = 2 * xpDrain(cap, STEP_REF).consumed;
+  return { xp, level: levelFromXp(xp) };
+}
+
+// ---- Plan d'un lot (3 étapes) --------------------------------------------------------------
+export function lotSteps(bandId) {
+  const b = BANDS[bandId];
+  const first = b.sign < 0 ? 'E' : 'A', last = b.sign < 0 ? 'A' : 'E';
+  return [
+    { n: 1, gauges: [{ g: first, dose: FERT_MAX }, { g: 'XP' }], dur: FERT_MAX, xp: true },
+    { n: 2, gauges: [{ g: b.sign < 0 ? 'S+' : 'S-', dose: b.shift }, { g: 'M', dose: b.bleue }], dur: b.bleue, xp: false },
+    { n: 3, gauges: [{ g: last, dose: FERT_MAX }, { g: 'XP' }], dur: FERT_MAX, xp: true },
+  ];
+}
+export function bandAfterLot(bandId) {
+  const b = BANDS[bandId];
+  return b.sign < 0 ? [b.lo + b.shift, b.hi + b.shift] : [b.lo - b.shift, b.hi - b.shift];
+}
+
+// État de l'étape en cours d'un enclos
+export function stepStatus(enc, now, settings) {
+  const lot = enc.lot;
+  if (!lot) return null;
+  const steps = lotSteps(lot.band), st = steps[lot.step - 1];
+  const elapsed = (now - lot.stepStart) / 1000;
+  const fertDone = elapsed >= st.dur;
+  const readyAt = lot.stepStart + st.dur * 1000;
+  const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, st.dur - elapsed) };
+  if (st.xp) {
+    const nowXp = xpDrain(enc.xpGauge, elapsed).consumed;
+    const refXp = xpDrain(enc.xpGauge, Math.max(elapsed, STEP_REF)).consumed;
+    const base = (lot.xp0 || 0) + (lot.xp || 0);
+    const after3 = lot.step === 1 ? stdSecond(settings) : 0; // XP encore à venir à l'étape 3
+    out.xp = {
+      now: nowXp, ref: refXp, refAt: lot.stepStart + STEP_REF * 1000,
+      levelNow: levelFromXp(base + nowXp + after3), levelRef: levelFromXp(base + refXp + after3),
+      gaugeNow: xpDrain(enc.xpGauge, elapsed).level,
+    };
+  }
+  return out;
+}
+const stdSecond = settings => xpDrain(FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap, STEP_REF).consumed;
+
+// ---- Inventaire -----------------------------------------------------------------------------
+export function inventory(state, sp) {
+  const inv = {};
+  const get = k => (inv[k] ||= { etable: { M: 0, F: 0 }, lot: { M: 0, F: 0 }, feconde: { M: 0, F: 0 }, sterile: { M: 0, F: 0 } });
+  for (const m of state.mounts) {
+    if (sp && TYPES[m.type]?.sp !== sp) continue;
+    const c = get(m.type);
+    if (m.state === 'sterile') c.sterile[m.sex]++;
+    else if (m.state === 'feconde') c.feconde[m.sex]++;
+    else if (m.loc) c.lot[m.sex]++;
+    else c.etable[m.sex]++;
+  }
+  return inv;
+}
+const tot = o => (o ? o.M + o.F : 0);
+
+// ---- Valeur d'une monture et règle de l'Optimakina ---------------------------------------
+export function optiPrice(settings, sp, gen) {
+  return settings.optiPrices?.[sp]?.[gen] ?? OPTI_PRICES_DEFAULT[gen] ?? 0;
+}
+// Coût attendu d'un accouplement réussi, avec et sans Optimakina
+// minGain : gain relatif minimal exigé pour utiliser l'Optimakina (parcimonie).
+export function optiChoice({ gen, L1, L2, parentsValue, price, minGain = 0 }) {
+  const p0 = prob(L1, L2, false), p1 = prob(L1, L2, true);
+  const costNo = parentsValue / p0, costYes = (parentsValue + price) / p1;
+  const gain = (costNo - costYes) / costNo;
+  return { p0, p1, costNo, costYes, gain, use: p1 > p0 && gain > minGain };
+}
+// Valeur « en kamas » d'une monture féconde : capture ou parents, carburant, échecs et Optimakina éventuelle
+export function typeValues(sp, settings) {
+  const L = stdLot(settings).level, V = {}, opti = {};
+  const fert = settings.fertCost ?? 4500, g1 = settings.gen1Value ?? 5000;
+  for (const t of TYPES_BY_SP[sp]) {
+    if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
+    let best = Infinity, bestOpti = false;
+    for (const [a, b] of t.recipes) {
+      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: V[a] + V[b], price: optiPrice(settings, sp, t.gen), minGain: settings.optiMinGain ?? 0.1 });
+      const v = c.use ? c.costYes : c.costNo;
+      if (v < best) { best = v; bestOpti = c.use; }
+    }
+    V[t.key] = best + fert; opti[t.key] = bestOpti;
+  }
+  return { V, opti, L };
+}
+
+// ---- Plan global : cibles, besoins, captures --------------------------------------------
+// Part des cibles (types pas encore créés dans l'horizon), remonte les recettes jusqu'à l'inventaire,
+// et en déduit ce qu'il faut faire naître, rendre fécond ou capturer.
+export function buildPlan(state) {
+  const s = state.settings, sp = s.species, H = Math.max(1, s.horizon || 3);
+  const created = state.created || {};
+  const types = TYPES_BY_SP[sp];
+  const inv = inventory(state, sp);
+  const { V, opti, L } = typeValues(sp, s);
+  const pStd = k => prob(L, L, opti[k]);
+  const uncreated = types.filter(t => !created[t.key]);
+  const g0 = uncreated.length ? Math.min(...uncreated.map(t => t.gen)) : null;
+  const targets = g0 == null ? [] : uncreated.filter(t => t.gen <= g0 + H - 1).sort((a, b) => b.gen - a.gen).map(t => t.key);
+
+  const avail = {}, allocated = {}, jobs = {}, attempts = {}, capture = {}, prio = {}, recipeOf = {};
+  for (const [k, c] of Object.entries(inv)) avail[k] = tot(c.etable) + tot(c.lot) + tot(c.feconde);
+  const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+
+  const bestRecipe = k => {
+    let best = null, bestCost = Infinity;
+    for (const r of TYPES[k].recipes) {
+      const cost = r.reduce((s2, x) => s2 + V[x] * ((avail[x] || 0) >= 1 ? 0.25 : 1), 0);
+      if (cost < bestCost) { bestCost = cost; best = r; }
+    }
+    return best;
+  };
+  const need = (k, q, root) => {
+    prio[k] = Math.max(prio[k] || 0, root);
+    const take = Math.min(avail[k] || 0, q);
+    if (take > 0) { avail[k] -= take; add(allocated, k, take); q -= take; }
+    if (q <= 1e-9) return;
+    const t = TYPES[k];
+    if (t.gen === 1) { add(capture, k, q); return; }
+    const r = recipeOf[k] || (recipeOf[k] = bestRecipe(k));
+    const att = q / pStd(k);
+    add(jobs, k, q); add(attempts, k, att);
+    need(r[0], att, root); need(r[1], att, root);
+  };
+  for (const k of targets) {
+    if ((jobs[k] || 0) > 0 || (capture[k] || 0) > 0 || (allocated[k] || 0) > 0) continue;
+    need(k, 1, TYPES[k].gen);
+  }
+  // Montures de l'étable à rendre fécondes en priorité : ce qui est réservé, moins ce qui est déjà fécond ou en enclos
+  const fromEtable = {};
+  for (const [k, a] of Object.entries(allocated)) {
+    const c = inv[k];
+    const ahead = tot(c?.feconde) + tot(c?.lot);
+    const n = Math.min(tot(c?.etable), Math.max(0, Math.round(a - ahead + 1e-6)));
+    if (n > 0) fromEtable[k] = n;
+  }
+  return { sp, g0, H, targets, jobs, attempts, capture, allocated, prio, fromEtable, recipeOf, V, opti, L, inv, pStd };
+}
+
+// ---- Choix des lots -------------------------------------------------------------------------
+// Pour chaque enclos vide : la bande de sérénité qui couvre le plus de besoins prioritaires.
+export function chooseLots(state, plan, enclosNs) {
+  const pool = state.mounts.filter(m => m.state === 'fertile' && !m.loc && m.band != null);
+  const used = new Set();
+  const needLeft = { ...plan.fromEtable };
+  const sexAhead = {};
+  for (const [k, c] of Object.entries(plan.inv)) sexAhead[k] = { M: c.feconde.M + c.lot.M, F: c.feconde.F + c.lot.F };
+  const out = [];
+  for (const n of enclosNs) {
+    let best = null;
+    for (const b of BANDS) {
+      const cand = pool.filter(m => !used.has(m.id) && m.band === b.id);
+      if (!cand.length) continue;
+      const byType = {};
+      for (const m of cand) (byType[m.type] ||= []).push(m);
+      const keys = Object.keys(byType).filter(k => (needLeft[k] || 0) > 0)
+        .sort((x, y) => (plan.prio[y] || 0) - (plan.prio[x] || 0) || TYPES[y].gen - TYPES[x].gen);
+      const pick = [], sx = {};
+      let score = 0;
+      for (const k of keys) {
+        const list = byType[k], want = Math.min(needLeft[k], list.length, 10 - pick.length);
+        const cnt = { ...(sexAhead[k] || { M: 0, F: 0 }) };
+        const rem = { M: list.filter(m => m.sex === 'M'), F: list.filter(m => m.sex === 'F') };
+        for (let i = 0; i < want; i++) {
+          const sex = (cnt.M <= cnt.F && rem.M.length) || !rem.F.length ? 'M' : 'F';
+          const m = rem[sex].shift(); if (!m) break;
+          pick.push(m); cnt[sex]++; score += 1 + (plan.prio[k] || 0) / 10;
+        }
+        sx[k] = cnt;
+        if (pick.length >= 10) break;
+      }
+      if (!pick.length) continue;
+      const fillers = cand.filter(m => !pick.includes(m))
+        .sort((x, y) => (TYPES[x.type].sp === plan.sp ? 0 : 1) - (TYPES[y.type].sp === plan.sp ? 0 : 1) || TYPES[x.type].gen - TYPES[y.type].gen);
+      const fill = fillers.slice(0, 10 - pick.length);
+      score += fill.length * 0.05;
+      if (!best || score > best.score) best = { n, band: b.id, score, ids: [...pick, ...fill].map(m => m.id), needed: pick.length, sx };
+    }
+    if (!best) { out.push({ n, band: null, ids: [] }); continue; }
+    for (const id of best.ids) used.add(id);
+    for (const m of state.mounts.filter(m => best.ids.includes(m.id))) {
+      if ((needLeft[m.type] || 0) > 0) needLeft[m.type]--;
+      (sexAhead[m.type] ||= { M: 0, F: 0 })[m.sex]++;
+    }
+    out.push(best);
+  }
+  return out;
+}
+// Regroupe une liste d'ids en lignes « 3 × Doré ♂ »
+export function summarize(state, ids) {
+  const g = {};
+  for (const m of state.mounts) if (ids.includes(m.id)) {
+    const key = m.type + '/' + m.sex;
+    (g[key] ||= { type: m.type, sex: m.sex, gen: TYPES[m.type].gen, n: 0 }).n++;
+  }
+  return Object.values(g).sort((a, b) => b.gen - a.gen || a.type.localeCompare(b.type) || a.sex.localeCompare(b.sex));
+}
+
+// ---- Accouplements ----------------------------------------------------------------------------
+export function pairings(state, plan) {
+  const s = state.settings, sp = plan.sp;
+  const fec = state.mounts.filter(m => m.state === 'feconde' && !m.loc && TYPES[m.type]?.sp === sp)
+    .sort((a, b) => (b.level || 1) - (a.level || 1));
+  const byKS = {};
+  for (const m of fec) (byKS[m.type + '/' + m.sex] ||= []).push(m);
+  const take = (k, sex) => byKS[k + '/' + sex]?.[0];
+  const cands = [];
+  for (const [k, att] of Object.entries(plan.attempts)) {
+    const t = TYPES[k];
+    const want = Math.max(1, Math.round(att));
+    for (const r of t.recipes) cands.push({ k, r, want, score: (plan.prio[k] || 0) * 10 + ((state.created || {})[k] ? 0 : 5) + t.gen });
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const done = {}, out = [];
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const c of cands) {
+      if ((done[c.k] || 0) >= c.want) continue;
+      const [a, b] = c.r;
+      let pa = null, pb = null;
+      for (const [sa, sb] of [['M', 'F'], ['F', 'M']]) {
+        const x = take(a, sa), y = take(b, sb);
+        if (x && y) { pa = x; pb = y; break; }
+      }
+      if (!pa) continue;
+      byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
+      done[c.k] = (done[c.k] || 0) + 1;
+      const gen = TYPES[c.k].gen;
+      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: plan.V[pa.type] + plan.V[pb.type], price: optiPrice(s, sp, gen), minGain: s.optiMinGain ?? 0.1 });
+      out.push({ target: c.k, gen, a: pa, b: pb, ...oc, price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
+      progress = true;
+    }
+  }
+  const usedIds = new Set(out.flatMap(c => [c.a.id, c.b.id]));
+  const idle = fec.filter(m => !usedIds.has(m.id));
+  return { couples: out, idle };
+}
+const capital = s => s[0].toUpperCase() + s.slice(1);
+export const childrenOf = (a, b) => CHILDREN_OF[pairId(a, b)] || [];
+
+// ---- Clonage ----------------------------------------------------------------------------------
+// Deux stériles de même génération donnent une monture fertile, l'une des deux au hasard.
+export function cloneSuggestions(state, plan) {
+  const sp = plan.sp;
+  const demand = k => (plan.jobs[k] || 0) + (plan.capture[k] || 0);
+  const useful = k => (demand(k) > 1e-6 ? plan.V[k] : 0);
+  const st = state.mounts.filter(m => m.state === 'sterile' && TYPES[m.type]?.sp === sp);
+  const byGen = {};
+  for (const m of st) (byGen[TYPES[m.type].gen] ||= []).push(m);
+  const out = [];
+  for (const list of Object.values(byGen)) {
+    const sorted = [...list].sort((a, b) => useful(b.type) - useful(a.type));
+    while (sorted.length >= 2) {
+      const a = sorted.shift(), b = sorted.shift();
+      const value = (useful(a.type) + useful(b.type)) / 2;
+      if (value <= 0) break;
+      out.push({ a, b, value, gen: TYPES[a.type].gen, both: useful(a.type) > 0 && useful(b.type) > 0 });
+    }
+  }
+  return out.sort((x, y) => y.value - x.value);
+}
+
+// ---- Cibles et arbre (onglet Lignées) -----------------------------------------------------
+export function tree(plan, state, k, depth = 0, seen = new Set()) {
+  const t = TYPES[k], c = plan.inv[k];
+  const node = {
+    k, gen: t.gen, created: !!(state.created || {})[k],
+    etable: tot(c?.etable), lot: tot(c?.lot), feconde: tot(c?.feconde),
+    jobs: plan.jobs[k] || 0, attempts: plan.attempts[k] || 0, capture: plan.capture[k] || 0, children: [],
+  };
+  const r = plan.recipeOf[k];
+  if (r && depth < 8 && !seen.has(k)) {
+    const s2 = new Set(seen); s2.add(k);
+    node.children = r.map(x => tree(plan, state, x, depth + 1, s2));
+  }
+  return node;
+}
