@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 
@@ -130,8 +130,7 @@ function coupleBlock(cp, i, c) {
   return `<div class="couple"><div>${tname(cp.a.type)} ${sexIcon(cp.a.sex)} <span class="muted small">niv ${cp.a.level}</span> × ${tname(cp.b.type)} ${sexIcon(cp.b.sex)} <span class="muted small">niv ${cp.b.level}</span><br>
     → <b>${tname(cp.target)}</b> <span class="muted small">gen ${cp.gen}</span></div>
     <div style="text-align:right"><span class="pct">${pct(cp.use ? cp.p1 : cp.p0)}</span><br><span class="small ${cp.use ? 'sex-M' : 'muted'}">${cp.use ? 'avec Optimakina' : 'sans Optimakina'}</span></div></div>
-    <p class="note">${cp.use ? `${esc(cp.optiName)} conseillée : ${pct(cp.p0)} → ${pct(cp.p1)}, coût attendu par réussite ${kamas(cp.costNo)} → ${kamas(cp.costYes)} (−${Math.round(cp.gain * 100)} %).`
-      : (cp.p0 >= 1 ? 'Déjà 100 % : pas d\'Optimakina.' : `Pas d'Optimakina : ${pct(cp.p0)} → ${pct(cp.p1)} pour ${kamas(cp.price)}, gain ${cp.gain > 0 ? Math.round(cp.gain * 100) + ' %' : 'nul'} sur le coût attendu, sous le seuil de ${Math.round((S.settings.optiMinGain ?? 0.1) * 100)} %.`)}</p>
+    <p class="note">${cp.p0 >= 1 ? 'Déjà 100 % : pas d\'Optimakina.' : `${cp.use ? esc(cp.optiName) + ' conseillée' : 'Pas d\'Optimakina'} : ${kamas(cp.price)} ${cp.use ? '<' : '≥'} +${Math.round(cp.dp * 100)} % × ${kamas(cp.redo)} (refaire un ${tname(cp.target)} en cas d'échec) = ${kamas(cp.saving)}.`}</p>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
     ${open ? mateForm(cp.a, cp.b, cp.target, cp.use) : ''}`;
 }
@@ -260,12 +259,15 @@ function viewCapture(c) {
   return sum + form;
 }
 
+const pricesMissing = () => { const p = S.settings.prices || {}; return !p.filet || !p.extrait || !(p[S.settings.xpFuel] > 0); };
+
 // ---- Onglet Fécondation ------------------------------------------------------------------
 function viewFecondation(c) {
   const { couples, idle } = c.pr;
   const list = couples.length
     ? `<div class="card"><div class="title"><h2>Accouplements à faire</h2><span class="badge ok">${couples.length}</span></div>
-      <p class="note">Classés par priorité : d'abord ce qui fait avancer la génération la plus haute. Coût attendu par réussite = valeur des deux parents (+ Optimakina) ÷ probabilité.</p>
+      <p class="note">Classés par priorité : d'abord ce qui fait avancer la génération la plus haute.</p>
+      ${pricesMissing() ? '<p class="note" style="color:var(--accent)">Prix pas renseignés dans ⚙ : l\'outil ne peut pas juger si l\'Optimakina vaut le coup.</p>' : ''}
       ${couples.map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
     : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
   const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupList(idle.map(m => m.id))}
@@ -332,11 +334,13 @@ function viewSettings() {
       <span class="muted small">niveaux 1, 40, 80, 120, 160, 200</span></div>
     <div class="row"><label>Horizon des cibles <select id="s-horizon">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
     <div class="row"><label>Carburant de la jauge XP <select id="s-xpfuel">${Object.entries(FUELS).map(([k, f]) => `<option value="${k}" ${k === s.xpFuel ? 'selected' : ''}>${f.label} (jusqu'à ${fmtInt(f.cap)})</option>`).join('')}</select></label></div>
-    <p class="note">Avec ce carburant, un lot sort au niveau ${std.level} environ (${fmtInt(std.xp)} XP en deux étapes de 12 h). Estimation : la courbe d'XP n'est connue qu'aux niveaux 2, 100 et 200.</p>
-    <div class="row"><label>Valeur d'une gen 1 capturée <input class="num" type="number" id="s-g1" value="${s.gen1Value}"> kamas</label></div>
-    <div class="row"><label>Carburant par monture rendue féconde <input class="num" type="number" id="s-fert" value="${s.fertCost}"> kamas</label></div>
-    <div class="row"><label>Optimakina seulement si elle baisse le coût d'au moins <input class="num tiny" type="number" id="s-ogain" value="${Math.round((s.optiMinGain ?? 0.1) * 100)}"> %</label></div>
-    <p class="note">Ces valeurs servent à décider quand l'Optimakina est rentable : on compare le coût attendu par réussite (valeur des parents ÷ probabilité) avec et sans. Le seuil évite d'en utiliser pour un gain marginal.</p>
+    <p class="note">Avec ce carburant, un lot sort au niveau ${std.level} environ (${fmtInt(std.xp)} XP en deux étapes de 12 h). Courbe d'XP recalée sur les valeurs exactes des niveaux 100 et 200 et sur le graphique de DPLN.</p>
+    <h3>Prix (kamas)</h3>
+    <table class="grid"><tr><th>Article</th><th>Prix unitaire</th></tr>
+    ${[['filet', 'Filet multiplicateur (2 montures par capture)'], ['extrait', 'Extrait Gigantesque'], ['philtre', 'Philtre Gigantesque'], ['potion', 'Potion Gigantesque'], ['elixir', 'Élixir Gigantesque']]
+      .map(([k, l]) => `<tr><td>${l}</td><td><input class="num" type="number" min="0" data-price="${k}" value="${s.prices?.[k] || ''}"></td></tr>`).join('')}</table>
+    <p class="note">Avec ces prix : une gen 1 capturée vaut ${kamas((s.prices?.filet || 0) / 2)}, un lot standard coûte environ ${kamas(lotCost(s).total)} de carburant (${fmtInt(lotCost(s).pts.extrait)} pts d'Extraits, ${fmtInt(lotCost(s).pts.philtre)} de Philtres${lotCost(s).pts.potion ? `, ${fmtInt(lotCost(s).pts.potion)} de Potions` : ''}${lotCost(s).pts.elixir ? `, ${fmtInt(lotCost(s).pts.elixir)} d'Élixirs` : ''}), soit ${kamas(lotCost(s).perMount)} par monture rendue féconde.</p>
+    <p class="note">Règle de l'Optimakina : on l'utilise si son prix est inférieur à +20 % (ou moins si la probabilité est déjà haute) × le coût de refaire une monture du type visé en cas d'échec. Ce coût se calcule de proche en proche : captures, carburant, échecs prévus et Optimakina des générations précédentes.</p>
     <h3>Prix des Optimakina (${esc(SPECIES[sp].plural)})</h3>
     <table class="grid"><tr><th>Génération</th><th>Prix (kamas)</th><th>Craft</th></tr>${[2, 3, 4, 5, 6, 7, 8, 9, 10].map(g => `<tr><td>${g}</td><td><input class="num" type="number" data-opti="${g}" value="${s.optiPrices?.[sp]?.[g] ?? ''}"></td><td class="muted">niv ${OPTI_CRAFT_LEVEL[g]}</td></tr>`).join('')}</table>
     <div class="row"><button class="primary" data-act="saveSettings">Enregistrer</button></div></div>
@@ -458,7 +462,7 @@ function onClick(ev) {
     }
     case 'saveSettings': {
       const sp = $('#s-species').value;
-      run('settings', { species: sp, enclosCount: +$('#s-enclos').value, horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, gen1Value: +$('#s-g1').value || 0, fertCost: +$('#s-fert').value || 0, optiMinGain: Math.max(0, +$('#s-ogain').value || 0) / 100 });
+      run('settings', { species: sp, enclosCount: +$('#s-enclos').value, horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, prices: Object.fromEntries([...root.querySelectorAll('[data-price]')].map(i => [i.dataset.price, Math.max(0, +i.value || 0)])) });
       for (const i of root.querySelectorAll('[data-opti]')) if (i.value !== '') S = act(S, 'optiPrice', { sp: S.settings.species, gen: +i.dataset.opti, price: +i.value });
       save(S); render(); break;
     }

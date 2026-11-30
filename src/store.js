@@ -10,7 +10,7 @@ export function newState() {
     nextId: 1,
     settings: {
       species: 'muldo', enclosCount: 3, horizon: 3, xpFuel: 'philtre',
-      gen1Value: 5000, fertCost: 4500, optiMinGain: 0.1,
+      prices: { filet: 0, extrait: 0, philtre: 0, potion: 0, elixir: 0 },
       optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: { ...OPTI_PRICES_DEFAULT }, volkorne: { ...OPTI_PRICES_DEFAULT } },
     },
     mounts: [],
@@ -134,7 +134,9 @@ export function load() {
 }
 export function migrate(s) {
   const base = newState();
-  return { ...base, ...s, settings: { ...base.settings, ...(s.settings || {}) }, stats: { ...base.stats, ...(s.stats || {}) } };
+  const settings = { ...base.settings, ...(s.settings || {}) };
+  settings.prices = { ...base.settings.prices, ...((s.settings || {}).prices || {}) };
+  return { ...base, ...s, settings, stats: { ...base.stats, ...(s.stats || {}) } };
 }
 export function save(s) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} }
 export const FUEL_LABEL = k => FUELS[k]?.label ?? k;

@@ -1,6 +1,6 @@
 // Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
 import {
-  TYPES, TYPES_BY_SP, BANDS, FERT_MAX, STEP_REF, XP_TIERS, FUELS, SIZES, XP_LEVEL_100, XP_LEVEL_200, XP_LEVEL_2,
+  TYPES, TYPES_BY_SP, BANDS, FERT_MAX, STEP_REF, XP_TIERS, FUELS, SIZES,
   OPTI_BONUS, OPTI_PRICES_DEFAULT, pairId, CHILDREN_OF,
 } from './data.js';
 
@@ -76,21 +76,18 @@ export function xpRefill(current, fuelKey) {
 }
 
 // ---- Niveau des montures -----------------------------------------------------------------
-// Seuls trois points sont connus (niveau 2 : 19 XP, 100 : 172 668, 200 : 867 582).
-// Entre eux : deux lois de puissance raccordées au niveau 100. C'est une estimation.
-const K1 = Math.log(XP_LEVEL_100 / XP_LEVEL_2) / Math.log(99);
-const K2 = Math.log(XP_LEVEL_200 / XP_LEVEL_100) / Math.log(199 / 99);
-const C2 = XP_LEVEL_100 / Math.pow(99, K2);
-export function xpForLevel(L) {
-  if (L <= 1) return 0;
-  if (L <= 100) return XP_LEVEL_2 * Math.pow(L - 1, K1);
-  return C2 * Math.pow(L - 1, K2);
-}
+// XP pour passer du niveau L au niveau L+1 : a·L^k. Les deux paramètres sont calés sur les deux valeurs
+// exactes connues (172 668 XP cumulés au niveau 100, 867 582 au niveau 200) ; la courbe obtenue suit le
+// graphique « XP par niveau » de DofusPourLesNoobs (≈ 2 000 au niveau 60, 4 000 au 100, 10 000 au 200).
+const XP_A = 9.261978711552626, XP_K = 1.320581604297201;
+const CUM = [0, 0];                       // CUM[L] = XP cumulée pour atteindre le niveau L
+for (let L = 1; L < 200; L++) CUM[L + 1] = CUM[L] + XP_A * Math.pow(L, XP_K);
+export const xpPerLevel = L => (L >= 200 ? 0 : CUM[L + 1] - CUM[L]);
+export function xpForLevel(L) { return CUM[Math.max(1, Math.min(200, Math.round(L)))]; }
 export function levelFromXp(xp) {
-  if (xp <= 0) return 1;
-  if (xp >= XP_LEVEL_200) return 200;
-  const L = xp <= XP_LEVEL_100 ? 1 + Math.pow(xp / XP_LEVEL_2, 1 / K1) : 1 + Math.pow(xp / C2, 1 / K2);
-  return Math.max(1, Math.min(200, Math.floor(L + 1e-9)));
+  let L = 1;
+  while (L < 200 && CUM[L + 1] <= xp + 1e-6) L++;
+  return L;
 }
 
 // ---- Probabilité de la génération cible ----------------------------------------------------
@@ -101,6 +98,26 @@ export function stdLot(settings) {
   const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
   const xp = 2 * xpDrain(cap, STEP_REF).consumed;
   return { xp, level: levelFromXp(xp) };
+}
+
+// ---- Coût d'un lot standard à partir des prix (Gigantesques, 10 000 points) --------------------
+// Fécondité : 60 000 points + décalage moyen (4 000) + marge moyenne de la Bleue (2 000), en Extraits.
+// XP : deux recharges de la jauge, chacune égale à 12 h de consommation, réparties par carburant selon le tier.
+export function lotCost(settings) {
+  const pr = settings.prices || {};
+  const per = f => (pr[f] ?? 0) / 10000;
+  const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
+  const pts = { extrait: 66000, philtre: 0, potion: 0, elixir: 0 };
+  const bands = [['elixir', 180000], ['potion', 140000], ['philtre', 80000], ['extrait', 0]];
+  let lvl = cap, t = STEP_REF;
+  while (t > 1e-9 && lvl > 0) {
+    const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
+    const dt = Math.min(t, (lvl - floor) / r), used = dt * r;
+    pts[bands.find(([, f]) => floor === f)[0]] += 2 * used;
+    lvl -= used; t -= dt;
+  }
+  const total = Object.entries(pts).reduce((s, [f, p]) => s + p * per(f), 0);
+  return { pts, total, perMount: total / 10 };
 }
 
 // ---- Plan d'un lot (3 étapes) --------------------------------------------------------------
@@ -163,22 +180,25 @@ export function optiPrice(settings, sp, gen) {
   return settings.optiPrices?.[sp]?.[gen] ?? OPTI_PRICES_DEFAULT[gen] ?? 0;
 }
 // Coût attendu d'un accouplement réussi, avec et sans Optimakina
-// minGain : gain relatif minimal exigé pour utiliser l'Optimakina (parcimonie).
-export function optiChoice({ gen, L1, L2, parentsValue, price, minGain = 0 }) {
+// Règle de Charles : l'Optimakina vaut le coup si son prix est inférieur au gain de probabilité
+// multiplié par le coût de refaire une monture du type visé en cas d'échec.
+// Refaire une monture du type visé = refaire les deux parents (perdus) et retenter : (Va + Vb) / p0 + carburant.
+export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0 }) {
   const p0 = prob(L1, L2, false), p1 = prob(L1, L2, true);
-  const costNo = parentsValue / p0, costYes = (parentsValue + price) / p1;
-  const gain = (costNo - costYes) / costNo;
-  return { p0, p1, costNo, costYes, gain, use: p1 > p0 && gain > minGain };
+  const dp = p1 - p0;
+  const redo = parentsValue / p0 + fert;
+  const saving = dp * redo;
+  return { p0, p1, dp, redo, saving, use: dp > 0 && price < saving, costNo: parentsValue / p0, costYes: (parentsValue + price) / p1 };
 }
 // Valeur « en kamas » d'une monture féconde : capture ou parents, carburant, échecs et Optimakina éventuelle
 export function typeValues(sp, settings) {
   const L = stdLot(settings).level, V = {}, opti = {};
-  const fert = settings.fertCost ?? 4500, g1 = settings.gen1Value ?? 5000;
+  const { perMount: fert } = lotCost(settings), g1 = (settings.prices?.filet ?? 0) / 2;
   for (const t of TYPES_BY_SP[sp]) {
     if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
     let best = Infinity, bestOpti = false;
     for (const [a, b] of t.recipes) {
-      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: V[a] + V[b], price: optiPrice(settings, sp, t.gen), minGain: settings.optiMinGain ?? 0.1 });
+      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: V[a] + V[b], price: optiPrice(settings, sp, t.gen), fert });
       const v = c.use ? c.costYes : c.costNo;
       if (v < best) { best = v; bestOpti = c.use; }
     }
@@ -330,7 +350,7 @@ export function pairings(state, plan) {
       byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
       done[c.k] = (done[c.k] || 0) + 1;
       const gen = TYPES[c.k].gen;
-      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: plan.V[pa.type] + plan.V[pb.type], price: optiPrice(s, sp, gen), minGain: s.optiMinGain ?? 0.1 });
+      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: plan.V[pa.type] + plan.V[pb.type], price: optiPrice(s, sp, gen), fert: lotCost(s).perMount });
       out.push({ target: c.k, gen, a: pa, b: pb, ...oc, price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
       progress = true;
     }

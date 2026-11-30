@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPES, TYPES_BY_SP, BANDS } from '../src/data.js';
-import { compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus } from '../src/engine.js';
+import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus } from '../src/engine.js';
 import { newState, act } from '../src/store.js';
 
 test('catalogue : nombres de types par espèce', () => {
@@ -92,6 +92,21 @@ test('scénario : captures → lot → 3 étapes → accouplement → naissance'
 test('Optimakina : choisie quand elle fait baisser le coût attendu', () => {
   const cheap = optiChoice({ gen: 3, L1: 90, L2: 90, parentsValue: 60000, price: 8498 });
   assert.ok(cheap.use);
-  const pricey = optiChoice({ gen: 2, L1: 90, L2: 90, parentsValue: 19000, price: 6077, minGain: 0.1 });
+  const pricey = optiChoice({ gen: 2, L1: 90, L2: 90, parentsValue: 10000, price: 6077 });
   assert.ok(!pricey.use);
+});
+
+test('courbe d\'XP : valeurs exactes aux niveaux 100 et 200, forme du graphique DPLN', () => {
+  assert.ok(Math.abs(xpForLevel(100) - 172668) < 1);
+  assert.ok(Math.abs(xpForLevel(200) - 867582) < 1);
+  assert.ok(Math.abs(xpPerLevel(60) - 2000) < 150);
+  assert.ok(Math.abs(xpPerLevel(100) - 4000) < 150);
+  assert.ok(Math.abs(xpPerLevel(199) - 10000) < 300);
+});
+
+test('coût d\'un lot à partir des prix', () => {
+  const c = lotCost({ xpFuel: 'philtre', prices: { extrait: 1000, philtre: 3000 } });
+  assert.equal(c.pts.philtre, 120000);
+  assert.ok(Math.abs(c.pts.extrait - (66000 + 26400)) < 10);
+  assert.ok(Math.abs(c.total - (9240 + 36000)) < 5);
 });
