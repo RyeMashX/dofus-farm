@@ -29,6 +29,10 @@ Page : `index.html` (modules ES, aucun build). Hébergée sur GitHub Pages. Donn
 - Courbe d'XP des montures : XP par niveau = a·L^k, calée sur les valeurs exactes des niveaux 100 (172 668) et 200 (867 582) ; elle suit le graphique « XP par niveau » de DPLN à quelques % près. Saisir le niveau affiché en jeu à la sortie d'un lot remplace l'estimation.
 - Le résultat d'un échec (quel bébé naît) n'est pas modélisé : on saisit le bébé obtenu.
 
+## Backlog
+
+Les sujets repoussés à plus tard sont dans [BACKLOG.md](BACKLOG.md).
+
 ## Tests
 
 `npm test` : catalogue, doses, jauge d'XP, niveaux, probabilité, plan de lot (chaque monture reste dans la plage de la jauge qu'elle remplit), scénario capture → lot → accouplement.
