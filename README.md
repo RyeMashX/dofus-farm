@@ -9,7 +9,8 @@ Page : `index.html` (modules ES, aucun build). Hébergée sur GitHub Pages. Donn
 - **Tâches** : ce qui est faisable maintenant, d'après l'état connu des enclos (pas l'heure) : étapes prêtes avec les jauges à couper et à activer et les doses exactes, lots à sortir, accouplements, lots à former. Puis les prochaines échéances.
 - **Enclos** : le double du jeu : lot, bande, étape, heure de fin, XP gagnée, jauge d'XP ; l'étable par type, bande de sérénité et état. Corrections possibles.
 - **Lignées** : cibles en cours (types pas encore créés dans l'horizon) et, pour chacune, l'arbre des croisements jusqu'aux montures disponibles.
-- **Capture** : gen 1 à capturer par couleur et par sexe ; saisie des captures par bande de sérénité (filtre du jeu).
+- **Scan** : lit le panneau de filtres du jeu (partage de la fenêtre Dofus ou capture collée) avec un plan guidé : réserve de l'étable (12 captures : Fertile + Non féconde, sexe, bande), complet (+ fécondes, stériles, chaque enclos), ou un enclos. Contrôle les filtres lus (sérénité, sexe, totaux), compare avec l'outil puis aligne l'outil sur le jeu. Lecture du texte par Tesseract.js, embarqué dans `vendor/` (rien n'est envoyé hors du navigateur).
+- **Capture** : gen 1 à capturer par couleur et par sexe ; saisie manuelle de secours par bande de sérénité.
 - **Fécondation** : accouplements à faire, probabilité, Optimakina ou non ; saisie du bébé obtenu.
 - **Recyclage** : clonages utiles, stériles, extraction, compteurs.
 - **Collection** : types créés par génération (succès).

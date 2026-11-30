@@ -5,10 +5,12 @@ import {
   cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
+import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, describeRow } from './scan.js';
+import * as cap from './capture.js';
 
 let S = load();
 const undoStack = [];
-const ui = { view: 'taches', open: null, colSp: null };
+const ui = { view: 'taches', open: null, colSp: null, scan: null, zoneEdit: null };
 let root = document;
 const $ = sel => root.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -108,6 +110,7 @@ function stepCard(e, c) {
   return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${xp}
     <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">Fait</button>
     <label class="small muted">à <input type="time" id="at${e.n}"></label><span class="spacer"></span>
+    <button class="link small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">vérifier (scan)</button>
     <button class="link small" data-act="toggle" data-k="adv${e.n}">${open ? 'masquer' : 'contenu du lot'}</button></div>
     ${open ? groupList(lot.ids) : ''}</div>`;
 }
@@ -204,6 +207,87 @@ function addMountForm() {
     <div class="row"><button class="small primary" data-act="addMount">Ajouter</button><button class="small danger" data-act="removeMounts">Retirer</button><span class="muted small">Pour corriger l'étable. Les captures se saisissent dans Capture.</span></div></div>`;
 }
 
+// ---- Onglet Scan ---------------------------------------------------------------------------
+function viewScan(c) {
+  const sc = ui.scan;
+  const zone = cap.getZone();
+  const capCard = `<div class="card"><div class="title"><h2>Capture du jeu</h2><span class="badge ${cap.isActive() ? 'ok' : ''}">${cap.isActive() ? 'active' : 'inactive'}</span></div>
+    <p class="note">Partage la <b>fenêtre</b> Dofus (pas l'écran entier), puis encadre une fois le panneau de filtres. Replie les sections Niveaux, Type, Génération et Capacités pour que Fertilité, Sexe, Sérénité, Statistiques et Couleurs tiennent à l'écran.</p>
+    <div class="row">${cap.isActive() ? '<button class="small secondary" data-act="capStop">Arrêter</button>' : `<button class="small primary" data-act="capStart" ${cap.canCapture() ? '' : 'disabled'}>Partager la fenêtre du jeu</button>`}
+    <button class="small secondary" data-act="zoneEdit" ${cap.isActive() ? '' : 'disabled'}>${zone ? 'Redéfinir la zone' : 'Encadrer le panneau'}</button>
+    <span class="muted small">${zone ? 'zone enregistrée' : 'zone à définir'}</span></div>
+    <p class="note">Sans partage : fais une capture du panneau (Cmd+Ctrl+Maj+4 sur Mac) et colle-la ici (Cmd+V) à l'étape voulue.</p>
+    ${ui.zoneEdit ? `<div class="form"><p class="note">Fais glisser pour encadrer le panneau de filtres, de « FILTRES » jusqu'au bas de la section Couleurs.</p><canvas id="zonecv" style="width:100%;cursor:crosshair;border-radius:6px"></canvas>
+      <div class="row"><button class="small primary" data-act="zoneSave">Enregistrer la zone</button><button class="small secondary" data-act="zoneCancel">Annuler</button></div></div>` : ''}</div>`;
+  const choose = `<div class="card"><h2>Lancer un scan</h2>
+    <div class="row"><button class="small" data-act="scanStart" data-mode="reserve">Réserve de l'étable (12)</button>
+    <button class="small" data-act="scanStart" data-mode="complet">Complet (${scanPlan(S, 'complet').length})</button></div>
+    <div class="row">${c.encs.map(e => `<button class="small secondary" data-act="scanStart" data-mode="enclos" data-n="${e.n}">Enclos ${e.n}</button>`).join('')}</div>
+    <p class="note">Réserve : après des captures ou des naissances. Complet : pour tout remettre à plat (réserve, fécondes, stériles, enclos). Enclos : vérifier un lot avant de changer ses jauges.</p></div>`;
+  if (!sc) return capCard + choose;
+  const done = sc.steps.filter(s => sc.results[s.id]).length;
+  const cur = sc.steps[sc.idx];
+  const list = `<div class="card"><div class="title"><h2>Scan ${esc(sc.label)}</h2><span class="badge info">${done}/${sc.steps.length}</span><button class="small secondary" data-act="scanAbort">Abandonner</button></div>
+    <div class="chips">${sc.steps.map((s, i) => `<span class="chip ${sc.results[s.id] ? 'ok' : ''}" data-act="scanGoto" data-i="${i}" style="${i === sc.idx ? 'outline:1px solid var(--accent)' : ''}">${esc(stepShort(s))}</span>`).join('')}</div></div>`;
+  let body = '';
+  if (cur && !sc.compare) {
+    const pend = sc.pending[cur.id] || [];
+    const parsed = pend.length ? mergeParsed(pend) : null;
+    const chk = parsed ? checkStep(cur, parsed) : null;
+    body = `<div class="card"><h2>Capture ${sc.idx + 1} : ${esc(stepShort(cur))}</h2>
+      <div class="instr">${stepInstructions(cur).map(l => `<div class="l">${esc(l)}</div>`).join('')}</div>
+      <div class="row"><button class="primary" data-act="scanShot" ${(cap.isActive() && cap.getZone()) ? '' : 'disabled'}>${sc.busy ? 'Lecture…' : (pend.length ? '+ capture (suite de la liste)' : 'Scan')}</button>
+      ${pend.length ? '<button class="small secondary" data-act="scanRedo">Refaire</button>' : ''}<span class="muted small">${!cap.isActive() ? 'ou colle une capture (Cmd+V)' : ''}</span></div>
+      ${sc.preview ? `<img src="${sc.preview}" style="max-width:160px;max-height:220px;border:1px solid var(--line);border-radius:4px;float:right;margin-left:8px">` : ''}
+      ${parsed ? `<ul class="plain small">${Object.entries(parsed.couleurs).filter(([, v]) => v > 0).map(([k, v]) => `<li>${v} × ${tname(k)}</li>`).join('') || '<li>Aucune monture lue</li>'}</ul>
+        <p class="small muted">Sexe : ${parsed.sexe.F ?? '?'} ♀ / ${parsed.sexe.M ?? '?'} ♂ · Sérénité lue : ${parsed.serenity ? parsed.serenity.lo + ' à ' + parsed.serenity.hi : '?'}</p>
+        ${chk.errors.map(e => `<p class="note" style="color:var(--bad)">${esc(e)}</p>`).join('')}${chk.warns.map(e => `<p class="note">${esc(e)}</p>`).join('')}
+        <div class="row" style="clear:both"><button class="${chk.ok ? 'primary' : 'danger'} small" data-act="scanValidate">${chk.ok ? 'Valider et passer à la suivante' : 'Valider quand même'}</button></div>` : ''}
+      ${sc.error ? `<p class="note" style="color:var(--bad)">${esc(sc.error)}</p>` : ''}</div>`;
+  }
+  if (sc.compare || done === sc.steps.length) {
+    const cmp = compare(S, sc.steps, sc.results, c.now);
+    body += `<div class="card"><h2>Comparaison avec l'outil</h2>
+      ${cmp.rows.length ? `<table class="grid"><tr><th>Tranche</th><th>Outil</th><th>Jeu</th></tr>${cmp.rows.map(r => `<tr><td>${esc(describeRow(r))}</td><td>${r.tool}</td><td><b>${r.game}</b></td></tr>`).join('')}</table>` : '<p class="note">Aucun écart sur les couleurs : l\'outil et le jeu sont alignés.</p>'}
+      ${cmp.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
+      <div class="row">${cmp.rows.length ? '<button class="primary" data-act="scanApply">Aligner l\'outil sur le jeu</button>' : ''}<button class="small secondary" data-act="scanAbort">Fermer</button></div></div>`;
+  } else if (done > 0) body += `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture(s) validée(s))</button></div>`;
+  return capCard + list + body;
+}
+function stepShort(s) {
+  if (s.kind === 'enclos') return `Enclos ${s.enclos}`;
+  if (s.kind === 'reserve') return `B${s.band + 1} ${s.sex === 'F' ? '♀' : '♂'}`;
+  return `${s.kind === 'feconde' ? 'Fécondes' : 'Stériles'} ${s.sex === 'F' ? '♀' : '♂'}`;
+}
+async function scanImage(canvas) {
+  const sc = ui.scan, cur = sc.steps[sc.idx];
+  sc.busy = true; sc.error = null; render();
+  try {
+    const pre = cap.preprocess(canvas);
+    sc.preview = pre.toDataURL('image/png');
+    const text = await cap.ocr(pre);
+    (sc.pending[cur.id] ||= []).push(parsePanel(text));
+  } catch (e) { sc.error = 'Lecture impossible : ' + e.message; }
+  sc.busy = false; render();
+}
+function setupZoneCanvas() {
+  const cv = $('#zonecv'); if (!cv || !ui.zoneEdit) return;
+  const frame = ui.zoneEdit.frame;
+  cv.width = frame.width; cv.height = frame.height;
+  const g = cv.getContext('2d');
+  const draw = () => {
+    g.drawImage(frame, 0, 0);
+    const z = ui.zoneEdit.rect;
+    if (z) { g.strokeStyle = '#f0b84a'; g.lineWidth = Math.max(2, frame.width / 300); g.strokeRect(z.x * cv.width, z.y * cv.height, z.w * cv.width, z.h * cv.height); }
+  };
+  draw();
+  let start = null;
+  const pos = ev => { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }; };
+  cv.onmousedown = ev => { start = pos(ev); };
+  cv.onmousemove = ev => { if (!start) return; const p = pos(ev); ui.zoneEdit.rect = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }; draw(); };
+  cv.onmouseup = () => { start = null; };
+}
+
 // ---- Onglet Lignées -------------------------------------------------------------------------
 function viewLignees(c) {
   const p = c.plan, sp = p.sp;
@@ -251,12 +335,13 @@ function viewCapture(c) {
     <table class="grid"><tr><th>Couleur</th><th>Il en faut encore</th><th>En réserve</th><th></th></tr>
     ${needs.map(n => `<tr><td>${esc(n.col)}</td><td><b>${n.need}</b>${n.need ? ` <span class="muted">(${n.nM}♂ ${n.nF}♀)</span>` : ''}</td><td>${n.have}</td><td>${n.created ? '' : '<span class="badge acc">jamais capturé</span>'}</td></tr>`).join('')}
     </table><p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / 2)}</b> filets multiplicateurs.</p></div>`;
-  const form = `<div class="card"><h2>Saisir des captures</h2>
+  const scanCard = `<div class="card"><h2>Après une session de capture</h2><p class="note">Le plus simple : scanne la réserve de l'étable (12 captures du panneau de filtres). L'outil se met à jour tout seul.</p><div class="row"><button class="primary small" data-act="scanStart" data-mode="reserve">Scanner la réserve</button></div></div>`;
+  const form = `<div class="card"><h2>Saisie manuelle (secours)</h2>
     <p class="note">Dans l'étable : filtre Type ${esc(SPECIES[sp].label)} et Génération 1, puis le filtre Sérénité bande par bande. Compte chaque couleur et chaque sexe, et note-les dans la colonne de la bande.</p>
     <table class="grid"><tr><th></th>${BANDS.map(b => `<th title="${esc(bandLabel(b.id))}">B${b.id + 1}<br><span class="muted small">${esc(b.lo)}<br>${esc(b.hi)}</span></th>`).join('')}</tr>
     ${colors.flatMap(col => ['M', 'F'].map(sx => `<tr><td>${esc(col)} ${sexIcon(sx)}</td>${BANDS.map(b => `<td><input class="num tiny" type="number" min="0" data-cap="${esc(col)}|${sx}|${b.id}"></td>`).join('')}</tr>`)).join('')}
     </table><div class="row"><button class="primary" data-act="saveCaptures">Enregistrer les captures</button><span class="muted small" id="capmsg"></span></div></div>`;
-  return sum + form;
+  return sum + scanCard + form;
 }
 
 const pricesMissing = () => { const p = S.settings.prices || {}; return !p.filet || !p.extrait || !(p[S.settings.xpFuel] > 0); };
@@ -350,7 +435,7 @@ function viewSettings() {
 }
 
 // ---- Rendu général -------------------------------------------------------------------------
-const VIEWS = { taches: viewTaches, enclos: viewEnclos, lignees: viewLignees, capture: viewCapture, fecondation: viewFecondation, recyclage: viewRecyclage, collection: viewCollection, settings: viewSettings };
+const VIEWS = { scan: viewScan, taches: viewTaches, enclos: viewEnclos, lignees: viewLignees, capture: viewCapture, fecondation: viewFecondation, recyclage: viewRecyclage, collection: viewCollection, settings: viewSettings };
 function render() {
   const now = Date.now();
   const c = context(now);
@@ -367,6 +452,7 @@ function render() {
   $('#settings-btn').classList.toggle('on', ui.view === 'settings');
   $('#species-badge').textContent = SPECIES[S.settings.species].plural + ' · ' + S.settings.enclosCount + ' enclos';
   $('#undo').disabled = !undoStack.length;
+  setupZoneCanvas();
 }
 
 // Heure saisie « à HH:MM » → horodatage (aujourd'hui, ou hier si dans le futur)
@@ -431,6 +517,35 @@ function onClick(ev) {
       break;
     }
     case 'extract': run('extract', { id: +t.dataset.id }); break;
+    case 'capStart': cap.start().then(render).catch(e => alert('Partage refusé ou impossible : ' + e.message)); break;
+    case 'capStop': cap.stop(); render(); break;
+    case 'zoneEdit': try { ui.zoneEdit = { frame: cap.grab(), rect: cap.getZone() }; render(); } catch (e) { alert(e.message); } break;
+    case 'zoneSave': if (ui.zoneEdit?.rect?.w > 0.02) { cap.setZone(ui.zoneEdit.rect); ui.zoneEdit = null; render(); } else alert('Encadre d\'abord le panneau.'); break;
+    case 'zoneCancel': ui.zoneEdit = null; render(); break;
+    case 'scanStart': {
+      const mode = t.dataset.mode;
+      ui.scan = { mode, label: mode === 'enclos' ? 'enclos ' + n : mode === 'reserve' ? 'de la réserve' : 'complet', steps: scanPlan(S, mode, n), idx: 0, results: {}, pending: {}, busy: false, compare: false };
+      ui.view = 'scan'; render(); break;
+    }
+    case 'scanAbort': ui.scan = null; render(); break;
+    case 'scanGoto': ui.scan.idx = +t.dataset.i; ui.scan.compare = false; render(); break;
+    case 'scanShot': if (!ui.scan.busy) { try { scanImage(cap.crop(cap.grab(), cap.getZone())); } catch (e) { alert(e.message); } } break;
+    case 'scanRedo': delete ui.scan.pending[ui.scan.steps[ui.scan.idx].id]; ui.scan.preview = null; render(); break;
+    case 'scanValidate': {
+      const sc = ui.scan, cur = sc.steps[sc.idx];
+      sc.results[cur.id] = mergeParsed(sc.pending[cur.id]);
+      sc.preview = null;
+      const next = sc.steps.findIndex((s, i) => i > sc.idx && !sc.results[s.id]);
+      if (next >= 0) sc.idx = next; else sc.compare = true;
+      render(); break;
+    }
+    case 'scanCompare': ui.scan.compare = true; render(); break;
+    case 'scanApply': {
+      const sc = ui.scan;
+      const steps = sc.steps.filter(s => sc.results[s.id]);
+      undoStack.push(S); S = applyScan(S, steps, sc.results); save(S);
+      ui.scan = null; render(); break;
+    }
     case 'saveCaptures': {
       const sp = S.settings.species; let total = 0;
       const inputs = [...root.querySelectorAll('[data-cap]')].filter(i => +i.value > 0);
@@ -483,7 +598,14 @@ function onChange(ev) {
     f.text().then(txt => { try { undoStack.push(S); S = migrate(JSON.parse(txt)); save(S); render(); } catch (e) { alert('Fichier illisible : ' + e.message); } });
   }
 }
-function bind(doc) { doc.addEventListener('click', onClick); doc.addEventListener('change', onChange); }
+function onPaste(ev) {
+  if (!ui.scan || ui.scan.compare || ui.view !== 'scan') return;
+  const item = [...(ev.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (!item) return;
+  ev.preventDefault();
+  cap.fromBlob(item.getAsFile()).then(scanImage);
+}
+function bind(doc) { doc.addEventListener('click', onClick); doc.addEventListener('change', onChange); doc.addEventListener('paste', onPaste); }
 bind(document);
 
 // ---- Fenêtre flottante (Document Picture-in-Picture, Chrome/Edge) ----------------
@@ -518,6 +640,7 @@ pipBtn.onclick = async () => {
 };
 
 // Rafraîchit les échéances toutes les 30 s (sans toucher à un formulaire ouvert)
-setInterval(() => { if (!ui.open && !(root.activeElement && /INPUT|SELECT/.test(root.activeElement.tagName))) render(); }, 30000);
+cap.onChange(render);
+setInterval(() => { if (!ui.open && !ui.zoneEdit && !ui.scan?.busy && !(root.activeElement && /INPUT|SELECT/.test(root.activeElement.tagName))) render(); }, 30000);
 window.addEventListener('storage', e => { if (e.key === 'elevage-dofus-v1') { S = load(); render(); } });
 render();

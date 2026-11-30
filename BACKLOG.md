@@ -9,10 +9,11 @@ Sujets repoussés à plus tard. Le plus récent en haut de chaque section.
 - **Probabilité quand un couple peut donner plusieurs cibles.** D'après le guide, les 30 % de base sont alors partagés entre les cibles. Non modélisé : aucun couple de muldo n'est concerné à ce jour.
 - **Clonage : ce qui est conservé.** Le niveau du clone et sa sérénité sont à vérifier en jeu. Aujourd'hui, l'outil garde le niveau de la monture choisie et demande la bande de sérénité.
 
-## Saisie
+## Scan
 
-- **Scan automatique de l'étable et des enclos** (captures d'écran du jeu), comme pour l'outil de craft. Aujourd'hui, tout se saisit à la main, par bande de sérénité avec le filtre du jeu. La valeur exacte de la sérénité n'apparaît qu'au survol d'une monture.
-- **Sérénité des bébés.** Elle demande un survol par naissance. À inclure dans le scan.
+- **À vérifier dès les premières fécondes et stériles** : les libellés exacts de la section Fertilité (« Féconde », « Stérile ») et si cocher « Fertile » + « Non féconde » combine les deux (ET) ou les cumule (OU). Le contrôle de chaque capture signale le problème s'il se présente.
+- **Sérénité des bébés.** Elle demande un survol par naissance ; un scan de la réserve juste après les naissances la remplace.
+- **Niveau des fécondes ajoutées par un scan** : inconnu, l'outil met le niveau standard d'un lot. Piste : filtre Niveaux.
 
 ## Stratégie et fonctionnalités
 

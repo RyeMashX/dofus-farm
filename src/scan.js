@@ -1,0 +1,257 @@
+// Scan : lecture du panneau de filtres du jeu (texte issu de l'OCR), plan de scan, comparaison avec l'outil.
+// Tout est pur (pas de DOM) pour être testé avec des textes OCR réels.
+import { SPECIES, TYPES, BANDS, bandLabel } from './data.js';
+import { act } from './store.js';
+import { stepStatus, lotSteps, stdLot } from './engine.js';
+
+// ---- Normalisation et similarité --------------------------------------------------------
+export const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[’'`]/g, ' ').replace(/[^a-z0-9-]+/g, ' ').replace(/\s+/g, ' ').trim();
+function lev(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= n; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return d[n];
+}
+const sim = (a, b) => {
+  if (!a || !b) return 0;
+  const s = 1 - lev(a, b) / Math.max(a.length, b.length);
+  // Libellé coupé sur deux lignes (« Endurance au » / « maximum »)
+  const pre = b.startsWith(a) && a.length >= 8 ? 0.9 : 0;
+  return Math.max(s, pre);
+};
+
+// ---- Dictionnaire des libellés du panneau ----------------------------------------------
+const SECTIONS = ['niveaux', 'type', 'generation', 'fertilite', 'sexe', 'serenite', 'statistiques', 'couleurs', 'capacites'];
+const ITEMS = {
+  type: Object.entries(SPECIES).map(([k, v]) => [norm(v.label), k]),
+  generation: Array.from({ length: 10 }, (_, i) => [`generation ${i + 1}`, i + 1]),
+  fertilite: [['fertile', 'fertile'], ['sterile', 'sterile'], ['feconde', 'feconde'], ['non feconde', 'nonFeconde'], ['senile', 'senile'], ['non senile', 'nonSenile']],
+  sexe: [['monture femelle', 'F'], ['monture male', 'M']],
+  statistiques: [['amour au maximum', 'Amax'], ['besoin d amour', 'Abes'], ['besoin d endurance', 'Ebes'], ['besoin de maturite', 'Mbes'],
+    ['endurance au maximum', 'Emax'], ['maturite au maximum', 'Mmax'], ['monture sans nom', 'anon'],
+    ['serenite moyenne', 'serMoy'], ['serenite negative', 'serNeg'], ['serenite positive', 'serPos']],
+  couleurs: Object.values(TYPES).flatMap(t => {
+    const sp = norm(SPECIES[t.sp].label);
+    const names = [t.colors.join(' et ')];
+    if (t.colors.length === 2) names.push([t.colors[1], t.colors[0]].join(' et '));
+    return names.map(n => [norm(sp + ' ' + n), t.key]);
+  }),
+};
+
+// Valeur numérique en fin de ligne : « 2 », « (0) », « () », « o », « oO »… (les 0 sont souvent lus comme des o)
+function trailingCount(tokens) {
+  const last = tokens[tokens.length - 1];
+  if (!last) return null;
+  if (!/^[\(\[{]?[0-9oOQ]*[\)\]}]?[:.,]?$/.test(last)) return null;
+  const clean = last.replace(/[()\[\]{}:.,]/g, '');
+  if (clean === '' && !/[\(\[]/.test(last)) return null;
+  if (/^[oOQ]+$/.test(clean) && tokens.length < 2) return null;
+  return clean === '' ? 0 : parseInt(clean.replace(/[oOQ]/g, '0'), 10);
+}
+function bestMatch(label, cands) {
+  const toks = label.split(' ').filter(Boolean);
+  let best = null;
+  for (let k = 0; k <= Math.min(3, toks.length - 1); k++) {
+    const l = toks.slice(k).join(' ');
+    for (const [c, v] of cands) {
+      const s = sim(l, c);
+      if (!best || s > best.s) best = { s, v, c };
+    }
+  }
+  return best && best.s >= 0.72 ? best : null;
+}
+
+// Lit le texte OCR du panneau de filtres
+export function parsePanel(text) {
+  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [] };
+  let section = null, pending = '';
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const n = norm(line);
+    const words = n.split(' ').filter(w => w.length > 2);
+    const head = words.length >= 1 && words.length <= 2 ? SECTIONS.find(s => words.some(w => sim(w, s) >= 0.85)) : null;
+    if (head && trailingCount(line.split(/\s+/)) == null) { section = head; pending = ''; continue; }
+    if (section === 'serenite' || section === 'niveaux') {
+      const m = line.replace(/[—–]/g, '-').match(/de\s*(-?\s?\d{1,5})\s*[àa]\s*(-?\s?\d{1,5})/i);
+      if (m && section === 'serenite') out.serenity = { lo: parseInt(m[1].replace(/\s/g, ''), 10), hi: parseInt(m[2].replace(/\s/g, ''), 10) };
+      continue;
+    }
+    if (!ITEMS[section]) continue;
+    const toks = line.split(/\s+/);
+    const count = trailingCount(toks);
+    const labelRaw = count == null ? line : toks.slice(0, -1).join(' ');
+    let label = norm(labelRaw);
+    if (count == null) { pending = label; continue; }
+    let m = bestMatch(label, ITEMS[section]);
+    if (pending) { const m2 = bestMatch(pending + ' ' + label, ITEMS[section]); if (m2 && (!m || m2.s > m.s)) m = m2; }
+    pending = '';
+    if (m) out[section][m.v] = count;
+    else out.unread.push(line);
+  }
+  return out;
+}
+
+// ---- Plan de scan --------------------------------------------------------------------------
+// tab : onglet de filtres (étable ou enclos) ; fert : case(s) Fertilité à cocher ; sex : case Sexe ; band : bande de sérénité
+export function scanPlan(state, mode, n) {
+  const steps = [];
+  const reserve = () => {
+    for (const b of BANDS) for (const sex of ['F', 'M'])
+      steps.push({ id: `res-${b.id}-${sex}`, kind: 'reserve', tab: 'etable', fert: ['fertile', 'nonFeconde'], sex, band: b.id });
+  };
+  if (mode === 'reserve') reserve();
+  if (mode === 'complet') {
+    reserve();
+    for (const sex of ['F', 'M']) steps.push({ id: `fec-${sex}`, kind: 'feconde', tab: 'etable', fert: ['feconde'], sex, band: null });
+    for (const sex of ['F', 'M']) steps.push({ id: `ste-${sex}`, kind: 'sterile', tab: 'etable', fert: ['sterile'], sex, band: null });
+    for (const e of state.enclos.slice(0, state.settings.enclosCount)) steps.push({ id: `enc-${e.n}`, kind: 'enclos', tab: 'enclos', enclos: e.n, fert: [], sex: null, band: null });
+  }
+  if (mode === 'enclos') steps.push({ id: `enc-${n}`, kind: 'enclos', tab: 'enclos', enclos: n, fert: [], sex: null, band: null });
+  return steps;
+}
+const FERT_LABEL = { fertile: 'Fertile', nonFeconde: 'Non féconde', feconde: 'Féconde', sterile: 'Stérile' };
+export function stepInstructions(step) {
+  const out = [];
+  out.push(step.tab === 'enclos' ? `Onglet ENCLOS des filtres, enclos ${step.enclos} sélectionné à droite` : 'Onglet ETABLE des filtres');
+  out.push(step.fert.length ? `Fertilité : ${step.fert.map(f => FERT_LABEL[f]).join(' + ')}` : 'Fertilité : rien de coché');
+  out.push(step.sex ? `Sexe : ${step.sex === 'F' ? 'Monture femelle' : 'Monture mâle'}` : 'Sexe : rien de coché');
+  const b = step.band != null ? BANDS[step.band] : null;
+  out.push(b ? `Sérénité : de ${b.lo} à ${b.hi}` : 'Sérénité : de -5000 à 5000');
+  return out;
+}
+
+// ---- Contrôle d'une capture ----------------------------------------------------------------
+export function checkStep(step, p) {
+  const errors = [], warns = [];
+  const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
+  if (!p.serenity) warns.push('Champs de sérénité illisibles : vérifie qu\'ils sont bien visibles sur la capture.');
+  else if (Math.abs(p.serenity.lo) !== Math.abs(b.lo) || Math.abs(p.serenity.hi) !== Math.abs(b.hi))
+    errors.push(`Sérénité lue de ${p.serenity.lo} à ${p.serenity.hi}, attendue de ${b.lo} à ${b.hi}.`);
+  const F = p.sexe.F, M = p.sexe.M;
+  if (step.sex && (F == null || M == null)) warns.push('Section Sexe incomplète sur la capture : l\'outil ne peut pas vérifier que le bon sexe est coché.');
+  if (step.sex === 'F' && M > 0) errors.push(`Le filtre Sexe femelle ne semble pas coché (${M} mâle(s) comptés).`);
+  if (step.sex === 'M' && F > 0) errors.push(`Le filtre Sexe mâle ne semble pas coché (${F} femelle(s) comptées).`);
+  const fe = p.fertilite;
+  if (step.fert.includes('nonFeconde') && (fe.feconde > 0 || fe.sterile > 0)) errors.push('Le filtre Fertilité ne garde pas que les montures fertiles non fécondes (des fécondes ou stériles sont comptées).');
+  if (step.fert.includes('feconde') && (fe.nonFeconde > 0 || fe.sterile > 0)) errors.push('Le filtre Fertilité « Féconde » ne semble pas coché.');
+  if (step.fert.includes('sterile') && (fe.feconde > 0 || fe.fertile > 0)) errors.push('Le filtre Fertilité « Stérile » ne semble pas coché.');
+  if (!step.fert.length && step.kind !== 'enclos' && (F == null && M == null)) warns.push('Section Sexe illisible.');
+  const colorTotal = Object.values(p.couleurs).reduce((s, v) => s + v, 0);
+  const sexTotal = (step.sex ? p.sexe[step.sex] : (F ?? 0) + (M ?? 0)) ?? null;
+  if (sexTotal != null && (F != null || M != null) && colorTotal !== sexTotal)
+    errors.push(`Total des couleurs (${colorTotal}) différent du total de la section Sexe (${sexTotal}) : une ligne a été mal lue ou la liste des couleurs dépasse la capture (fais défiler et ajoute une capture).`);
+  if (p.unread.length) warns.push('Lignes non reconnues : ' + p.unread.slice(0, 4).join(' | '));
+  return { ok: !errors.length, errors, warns, colorTotal };
+}
+
+// Fusionne plusieurs captures d'une même étape (liste de couleurs trop longue pour un écran)
+export function mergeParsed(list) {
+  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [] };
+  for (const p of list) {
+    for (const k of ['type', 'generation', 'fertilite', 'sexe', 'statistiques', 'couleurs']) Object.assign(out[k], p[k]);
+    out.serenity ||= p.serenity; out.unread.push(...p.unread);
+  }
+  return out;
+}
+
+// ---- Comparaison et application ------------------------------------------------------------
+const cls = (type, sex, extra = '') => `${type}/${sex}${extra}`;
+// État de l'outil pour la même tranche que l'étape
+function modelSlice(state, step) {
+  const ms = state.mounts.filter(m => {
+    if (step.tab === 'enclos') return m.loc === step.enclos;
+    if (m.loc) return false;
+    if (step.kind === 'reserve') return m.state === 'fertile' && m.sex === step.sex && m.band === step.band;
+    if (step.kind === 'feconde') return m.state === 'feconde' && m.sex === step.sex;
+    if (step.kind === 'sterile') return m.state === 'sterile' && m.sex === step.sex;
+    return false;
+  });
+  const byType = {};
+  for (const m of ms) byType[m.type] = (byType[m.type] || 0) + 1;
+  return { ms, byType };
+}
+
+// Compare toutes les étapes lues et renvoie les écarts, plus des avertissements pour les enclos
+export function compare(state, steps, results, now = Date.now()) {
+  const rows = [], notes = [];
+  for (const step of steps) {
+    const p = results[step.id]; if (!p) continue;
+    const { byType, ms } = modelSlice(state, step);
+    const keys = new Set([...Object.keys(byType), ...Object.keys(p.couleurs)]);
+    for (const k of keys) {
+      const tool = byType[k] || 0, game = p.couleurs[k] || 0;
+      if (tool !== game) rows.push({ step: step.id, kind: step.kind, type: k, sex: step.sex, band: step.band, enclos: step.enclos, tool, game });
+    }
+    if (step.kind === 'enclos') {
+      const e = state.enclos[step.enclos - 1];
+      const n = Object.values(p.couleurs).reduce((s, v) => s + v, 0);
+      const toolSex = { F: ms.filter(m => m.sex === 'F').length, M: ms.filter(m => m.sex === 'M').length };
+      if (p.sexe.F != null && p.sexe.F !== toolSex.F) notes.push(`Enclos ${step.enclos} : ${p.sexe.F} femelle(s) en jeu, ${toolSex.F} pour l'outil.`);
+      if (p.sexe.M != null && p.sexe.M !== toolSex.M) notes.push(`Enclos ${step.enclos} : ${p.sexe.M} mâle(s) en jeu, ${toolSex.M} pour l'outil.`);
+      if (!e.lot && n > 0) notes.push(`Enclos ${step.enclos} : ${n} monture(s) en jeu mais aucun lot dans l'outil. Les montures lues seront placées dans l'étable de l'outil ; sors-les en jeu ou forme le lot.`);
+      if (e.lot && n > 0) {
+        const st = stepStatus(e, now, state.settings), stepsDef = lotSteps(e.lot.band);
+        const doneGauges = [];
+        const lastDone = st.fertDone ? st.step : st.step - 1;
+        for (let i = 0; i < lastDone; i++) for (const g of stepsDef[i].gauges) if (['E', 'M', 'A'].includes(g.g)) doneGauges.push(g.g);
+        const statKey = { E: 'Emax', M: 'Mmax', A: 'Amax' }, label = { E: 'endurance', M: 'maturité', A: 'amour' };
+        for (const g of doneGauges) {
+          const v = p.statistiques[statKey[g]];
+          if (v != null && v < n) notes.push(`Enclos ${step.enclos} : ${label[g]} au maximum pour ${v} monture(s) sur ${n}, alors que l'étape qui la remplit est terminée. Vérifie la dose ou attends un peu.`);
+        }
+        if (!doneGauges.length || notes.length === 0) notes.push(`Enclos ${step.enclos} : étape ${st.step}/3, ${st.fertDone ? 'terminée' : 'en cours'}. Jauges pleines lues : endurance ${p.statistiques.Emax ?? '?'}, maturité ${p.statistiques.Mmax ?? '?'}, amour ${p.statistiques.Amax ?? '?'} sur ${n}.`);
+      }
+    }
+  }
+  return { rows, notes };
+}
+
+// Applique les comptes lus : l'état de l'outil s'aligne sur le jeu pour chaque tranche scannée
+export function applyScan(state, steps, results, now = Date.now()) {
+  let s = state;
+  const stdLevel = stdLot(state.settings).level;
+  for (const step of steps) {
+    const p = results[step.id]; if (!p) continue;
+    const { byType } = modelSlice(s, step);
+    const keys = new Set([...Object.keys(byType), ...Object.keys(p.couleurs)]);
+    for (const k of keys) {
+      const want = p.couleurs[k] || 0;
+      let have = modelSlice(s, step).ms.filter(m => m.type === k);
+      if (step.kind === 'enclos') {
+        // Composition d'un lot : on ajuste le type, le sexe se répartit pour coller aux totaux lus
+        if (have.length > want) s = act(s, 'removeIds', { ids: have.slice(want - have.length).map(m => m.id) }, now);
+        else if (have.length < want) {
+          const e = s.enclos[step.enclos - 1];
+          const inLot = s.mounts.filter(m => m.loc === step.enclos);
+          const needF = Math.max(0, (p.sexe.F ?? 0) - inLot.filter(m => m.sex === 'F').length);
+          for (let i = 0; i < want - have.length; i++) {
+            const sex = i < needF ? 'F' : 'M';
+            s = act(s, 'addMount', { type: k, sex, state: 'fertile', band: e.lot ? e.lot.band : null, level: 1, loc: e.lot ? step.enclos : 0 }, now);
+          }
+        }
+        continue;
+      }
+      if (have.length > want) s = act(s, 'removeIds', { ids: have.slice(want - have.length).map(m => m.id) }, now);
+      else if (have.length < want) {
+        // Réserve : on reprend d'abord les montures sans bande connue de la même couleur et du même sexe
+        if (step.kind === 'reserve') {
+          const loose = s.mounts.filter(m => !m.loc && m.state === 'fertile' && m.type === k && m.sex === step.sex && m.band == null).slice(0, want - have.length);
+          for (const m of loose) s = act(s, 'editMount', { id: m.id, patch: { band: step.band } }, now);
+          have = modelSlice(s, step).ms.filter(m => m.type === k);
+        }
+        for (let i = have.length; i < want; i++) {
+          const st = step.kind === 'reserve' ? 'fertile' : step.kind;
+          s = act(s, 'addMount', { type: k, sex: step.sex, state: st, band: step.band, level: st === 'feconde' ? stdLevel : 1 }, now);
+        }
+      }
+    }
+  }
+  return act(s, 'log', { text: `Scan appliqué (${steps.length} capture(s))` }, now);
+}
+
+const KIND = { reserve: 'réserve', feconde: 'fécondes', sterile: 'stériles' };
+export const describeRow = r => `${TYPES[r.type]?.name ?? r.type} ${r.sex === 'F' ? '♀' : r.sex === 'M' ? '♂' : ''}, ${r.kind === 'reserve' ? `B${r.band + 1} (${bandLabel(r.band)})` : r.kind === 'enclos' ? 'enclos ' + r.enclos : KIND[r.kind]}`;

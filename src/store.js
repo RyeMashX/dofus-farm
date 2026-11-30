@@ -37,11 +37,19 @@ export function act(state, type, p = {}, now = Date.now()) {
       break;
     }
     case 'addMount': {
-      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: 'manuel' }));
+      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: p.origin || 'manuel', loc: p.loc || 0 }));
+      if (p.loc && s.enclos[p.loc - 1].lot) s.enclos[p.loc - 1].lot.ids.push(s.nextId - 1);
       if (p.created !== false) s.created[p.type] ||= now;
       break;
     }
     case 'removeMount': s.mounts = s.mounts.filter(m => m.id !== p.id); break;
+    case 'removeIds': {
+      const ids = new Set(p.ids);
+      s.mounts = s.mounts.filter(m => !ids.has(m.id));
+      for (const e of s.enclos) if (e.lot) e.lot.ids = e.lot.ids.filter(id => !ids.has(id));
+      break;
+    }
+    case 'log': log(s, now, p.text); break;
     case 'editMount': { const m = s.mounts.find(x => x.id === p.id); if (m) Object.assign(m, p.patch); break; }
     case 'startLot': {
       const ids = new Set(p.ids);
