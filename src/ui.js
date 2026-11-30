@@ -225,10 +225,11 @@ function viewScan(c) {
       <p class="muted small">Encadre le panneau de filtres, de « FILTRES » jusqu'au bas de la section Couleurs. Replie avant les sections Niveaux, Type, Génération et Capacités. Glisse pour dessiner.${zone ? ' La zone actuelle est en jaune.' : ''}</p>
       <div class="zones-wrap"><canvas id="zonecv"></canvas></div></div></div>` : ''}</div>`;
   if (!sc) return head + `<div class="card"><h2>Lancer un scan</h2>
-    <div class="row"><button class="secondary" data-act="scanStart" data-mode="reserve">Réserve de l'étable · 12</button>
-    <button class="secondary" data-act="scanStart" data-mode="complet">Complet · ${scanPlan(S, 'complet').length}</button></div>
-    <div class="row">${c.encs.map(e => `<button class="secondary small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">Enclos ${e.n}</button>`).join('')}</div>
-    <p class="note">Réserve : après des captures ou des naissances. Complet : tout remettre à plat (réserve, fécondes, stériles, enclos). Enclos : vérifier un lot avant de changer ses jauges.</p></div>`;
+    <div class="cta-grid">
+      <button class="cta main" data-act="scanStart" data-mode="reserve"><span class="t">Réserve de l'étable</span><span class="s">12 captures · après des captures ou des naissances</span></button>
+      <button class="cta" data-act="scanStart" data-mode="complet"><span class="t">Scan complet</span><span class="s">${scanPlan(S, 'complet').length} captures · tout remettre à plat</span></button>
+    </div>
+    <div class="row"><span class="muted small">Vérifier un lot :</span>${c.encs.map(e => `<button class="cta small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">Enclos ${e.n}${e.lot ? ` · étape ${e.lot.step}` : ''}</button>`).join('')}</div></div>`;
   const done = sc.steps.filter(s => sc.results[s.id]).length;
   let tail = '';
   if (sc.compare || done === sc.steps.length) {
@@ -240,11 +241,26 @@ function viewScan(c) {
   } else if (done > 0) tail = `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture${done > 1 ? 's' : ''} validée${done > 1 ? 's' : ''})</button></div>`;
   return head + tail;
 }
+// Réplique visuelle du panneau de filtres du jeu : ce qui est coché en jaune, ce qui change depuis la capture précédente entouré
+function filterCard(step, prev, idx, total) {
+  const chg = (a, b) => prev && JSON.stringify(a) !== JSON.stringify(b) ? ' chg' : '';
+  const ck = (on, label) => `<span class="ck${on ? ' on' : ''}"><i>${on ? '✓' : ''}</i>${label}</span>`;
+  const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
+  const pb = prev ? (prev.band != null ? BANDS[prev.band] : { lo: -5000, hi: 5000 }) : null;
+  const tabs = `<div class="flt-tabs${chg(step.tab + step.enclos, prev && prev.tab + prev.enclos)}"><span class="${step.tab === 'etable' ? 'on' : ''}">ETABLE</span><span class="${step.tab === 'enclos' ? 'on' : ''}">ENCLOS${step.tab === 'enclos' ? ' · enclos ' + step.enclos : ''}</span></div>`;
+  const fert = `<div class="flt-s${chg(step.fert, prev?.fert)}"><span class="h">Fertilité</span>${ck(step.fert.includes('fertile'), 'Fertile')}${ck(step.fert.includes('nonFeconde'), 'Non féconde')}${step.fert.includes('feconde') ? ck(true, 'Féconde') : ''}${step.fert.includes('sterile') ? ck(true, 'Stérile') : ''}</div>`;
+  const sex = `<div class="flt-s${chg(step.sex, prev?.sex)}"><span class="h">Sexe</span>${ck(step.sex === 'F', '<b class="sex-F">♀</b> femelle')}${ck(step.sex === 'M', '<b class="sex-M">♂</b> mâle')}</div>`;
+  const ser = `<div class="flt-s${chg([b.lo, b.hi], pb && [pb.lo, pb.hi])}"><span class="h">Sérénité</span>de <span class="box">${b.lo}</span> à <span class="box">${b.hi}</span></div>`;
+  const fold = step.kind === 'enclos' ? 'Niveaux, Type, Génération, Capacités' : 'Niveaux, Type, Génération, Statistiques, Capacités';
+  return `<div class="flt"><div class="flt-top"><b>Capture ${idx + 1}/${total}</b><span class="muted small">${prev ? 'entouré : ce qui change' : 'règle ces filtres'}</span></div>${tabs}${fert}${sex}${ser}
+    <div class="flt-s flt-fold"><span class="h">Replier</span><span class="muted small">${fold}</span></div>
+    <div class="flt-s"><span class="h">Lu</span><span class="muted small">${step.kind === 'enclos' ? 'Sexe, Sérénité, Statistiques, Couleurs' : 'Sexe, Sérénité, Couleurs'} doivent être sur la capture</span></div></div>`;
+}
 function scanStep(sc, cur) {
   const pend = sc.pending[cur.id] || [];
   const parsed = pend.length ? mergeParsed(pend) : null;
   const chk = parsed ? checkStep(cur, parsed) : null;
-  const filters = `<div class="instr"><div class="off">Capture ${sc.idx + 1}/${sc.steps.length} · ${esc(stepShort(cur))} : règle les filtres</div>${stepInstructions(cur).map(l => `<div class="l">${esc(l)}</div>`).join('')}</div>`;
+  const filters = filterCard(cur, sc.idx > 0 ? sc.steps[sc.idx - 1] : null, sc.idx, sc.steps.length);
   if (!parsed) return filters + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
   const colors = Object.entries(parsed.couleurs).filter(([, v]) => v > 0);
   return filters + `<div class="lect ${chk.ok ? 'ok-bloc' : ''}"><div class="row"><h3>Lecture à valider</h3><span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span><div class="spacer"></div><button class="link small" data-act="scanRedo">refaire</button></div>

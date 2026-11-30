@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePanel, checkStep, scanPlan, compare, applyScan } from '../src/scan.js';
+import { parsePanel, checkStep, scanPlan, compare, applyScan, mergeParsed } from '../src/scan.js';
 import { newState, act } from '../src/store.js';
 
 // Textes réellement produits par l'OCR sur les captures de Charles (après inversion des couleurs)
@@ -117,4 +117,38 @@ test('scan de la réserve : l\'outil s\'aligne sur le jeu', () => {
   const inBand = s2.mounts.filter(m => m.band === 0 && m.sex === 'F');
   assert.equal(inBand.length, 2);
   assert.deepEqual(inBand.map(m => m.type).sort(), ['muldo:Orchidée', 'muldo:Pourpre']);
+});
+
+// Mise en page réelle du premier scan de Charles : titres avec l'icône ⟲ d'un filtre actif, section Couleurs hors capture
+const SCAN_CHARLES = `ETABLE ENCLOS
+Q Rechercher une monture
+NIVEAUX —
+de 1 à 200
+TYPE —
+(O Muldo 2
+GÉNÉRATION —
+(O Génération 1 2
+FERTILITÉ —
+(O Fertile 2
+(Q Non féconde 2
+(G Non sénile 2
+SEXE O0
+(4 © Monture femelle 2
+(O &d Monture mâle 0)
+SÉRÉNITÉ 0
+de -5000 à -4001
+STATISTIQUES —`;
+
+test('titres de section suivis de l\'icône d\'un filtre actif ; capture sans Couleurs refusée', () => {
+  const p = parsePanel(SCAN_CHARLES);
+  assert.deepEqual(p.sexe, { F: 2, M: 0 });
+  assert.deepEqual(p.serenity, { lo: -5000, hi: -4001 });
+  assert.equal(p.unread.length, 0, p.unread.join(' | '));
+  const step = scanPlan(newState(), 'reserve')[0];
+  const r = checkStep(step, p);
+  assert.ok(!r.ok);
+  assert.match(r.errors.join(' '), /Couleurs absente/);
+  // Deuxième capture après défilement : les lectures se cumulent
+  const r2 = checkStep(step, mergeParsed([p, parsePanel(ETABLE_BAS)]));
+  assert.ok(r2.ok, r2.errors.join(' / '));
 });

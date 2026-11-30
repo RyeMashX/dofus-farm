@@ -113,3 +113,27 @@ table.grid th { font-size: 11px; font-weight: 600; text-transform: uppercase; le
 table.grid td { padding: 4px 6px; border-bottom: none; border-top: 1px solid #22252c; }
 .badge { font-size: 10px; font-weight: 700; padding: 1px 7px; }
 .badge.ok { background: #10261a; } .badge.acc { background: #1f1a10; }
+
+/* Filtres à régler : réplique du panneau du jeu */
+.flt { margin-top: 8px; border: 1px solid #4a4870; border-radius: 8px; background: #2b2a45; padding: 6px 8px; color: #d7d4f0; }
+.flt-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.flt-tabs { display: inline-flex; border-bottom: 1px solid #4a4870; margin: 2px 0 4px; }
+.flt-tabs span { padding: 2px 10px; font-size: 12px; letter-spacing: .05em; color: #9d9ac0; }
+.flt-tabs span.on { color: #f2e35c; border-bottom: 2px solid #f2e35c; }
+.flt-s { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 3px 4px; border-radius: 6px; font-size: 13px; }
+.flt-s .h { width: 74px; flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #9d9ac0; }
+.flt-s .ck { display: inline-flex; align-items: center; gap: 5px; color: #9d9ac0; }
+.flt-s .ck i { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1.5px solid #6d6a94; border-radius: 3px; font-style: normal; font-size: 11px; font-weight: 800; }
+.flt-s .ck.on { color: #f2e35c; } .flt-s .ck.on i { border-color: #f2e35c; color: #f2e35c; }
+.flt-s .box { display: inline-block; min-width: 54px; text-align: center; padding: 1px 6px; border-radius: 4px; background: #1d1c30; border: 1px solid #4a4870; font-variant-numeric: tabular-nums; font-weight: 600; color: #fff; }
+.flt .chg { outline: 2px solid var(--accent); outline-offset: -1px; background: #3a3420; }
+.flt-fold { opacity: .8; }
+/* Boutons de lancement */
+.cta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+button.cta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--card2); border: 1px solid var(--accent); color: var(--text); text-align: left; }
+button.cta .t { font-weight: 700; font-size: 14px; color: var(--accent); }
+button.cta .s { font-size: 11px; color: var(--muted); }
+button.cta.main { background: var(--accent); border-color: var(--accent); }
+button.cta.main .t { color: var(--accent-text); } button.cta.main .s { color: #4a3a10; }
+button.cta:hover { filter: brightness(1.12); }
+button.cta.small { display: inline-flex; flex-direction: row; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--accent); }

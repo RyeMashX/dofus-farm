@@ -66,20 +66,20 @@ function bestMatch(label, cands) {
 
 // Lit le texte OCR du panneau de filtres
 export function parsePanel(text) {
-  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [] };
+  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [] };
   let section = null, pending = '';
+  const ranges = [];
   for (const raw of String(text).split('\n')) {
     const line = raw.trim();
     if (!line) continue;
     const n = norm(line);
-    const words = n.split(' ').filter(w => w.length > 2);
-    const head = words.length >= 1 && words.length <= 2 ? SECTIONS.find(s => words.some(w => sim(w, s) >= 0.85)) : null;
-    if (head && trailingCount(line.split(/\s+/)) == null) { section = head; pending = ''; continue; }
-    if (section === 'serenite' || section === 'niveaux') {
-      const m = line.replace(/[—–]/g, '-').match(/de\s*(-?\s?\d{1,5})\s*[àa]\s*(-?\s?\d{1,5})/i);
-      if (m && section === 'serenite') out.serenity = { lo: parseInt(m[1].replace(/\s/g, ''), 10), hi: parseInt(m[2].replace(/\s/g, ''), 10) };
-      continue;
-    }
+    // Titre de section : un seul mot de 3 lettres ou plus. Ce qui l'accompagne (icône ⟲ d'un filtre actif, « — ») est du bruit.
+    const words = n.split(' ').filter(w => /[a-z]{3,}/.test(w));
+    const head = words.length === 1 ? SECTIONS.find(s => sim(words[0], s) >= 0.85) : null;
+    if (head) { section = head; pending = ''; if (!out.seen.includes(head)) out.seen.push(head); continue; }
+    const rg = line.replace(/[—–]/g, '-').match(/de\s*(-?\s?\d{1,5})\s*[àa]\s*(-?\s?\d{1,5})/i);
+    if (rg) ranges.push({ section, lo: parseInt(rg[1].replace(/\s/g, ''), 10), hi: parseInt(rg[2].replace(/\s/g, ''), 10) });
+    if (section === 'serenite' || section === 'niveaux') continue;
     if (!ITEMS[section]) continue;
     const toks = line.split(/\s+/);
     const count = trailingCount(toks);
@@ -92,6 +92,9 @@ export function parsePanel(text) {
     if (m) out[section][m.v] = count;
     else out.unread.push(line);
   }
+  // Sérénité : la plage lue sous le titre SÉRÉNITÉ ; à défaut, une plage hors des niveaux (valeurs au-delà de 200)
+  const r = ranges.find(x => x.section === 'serenite') || ranges.find(x => x.section !== 'niveaux' && (Math.abs(x.lo) > 200 || Math.abs(x.hi) > 200));
+  if (r) out.serenity = { lo: r.lo, hi: r.hi };
   return out;
 }
 
@@ -128,7 +131,8 @@ export function stepInstructions(step) {
 export function checkStep(step, p) {
   const errors = [], warns = [];
   const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
-  if (!p.serenity) warns.push('Champs de sérénité illisibles : vérifie qu\'ils sont bien visibles sur la capture.');
+  if (!p.seen.includes('couleurs')) errors.push('Section Couleurs absente de la capture : replie les sections inutiles ou fais défiler le panneau, puis Scanner à nouveau (les lectures se cumulent).');
+  if (!p.serenity) (step.band != null ? errors : warns).push('Champs de sérénité illisibles : ils doivent être sur la capture.');
   else if (Math.abs(p.serenity.lo) !== Math.abs(b.lo) || Math.abs(p.serenity.hi) !== Math.abs(b.hi))
     errors.push(`Sérénité lue de ${p.serenity.lo} à ${p.serenity.hi}, attendue de ${b.lo} à ${b.hi}.`);
   const F = p.sexe.F, M = p.sexe.M;
@@ -150,8 +154,9 @@ export function checkStep(step, p) {
 
 // Fusionne plusieurs captures d'une même étape (liste de couleurs trop longue pour un écran)
 export function mergeParsed(list) {
-  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [] };
+  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [] };
   for (const p of list) {
+    for (const s of p.seen || []) if (!out.seen.includes(s)) out.seen.push(s);
     for (const k of ['type', 'generation', 'fertilite', 'sexe', 'statistiques', 'couleurs']) Object.assign(out[k], p[k]);
     out.serenity ||= p.serenity; out.unread.push(...p.unread);
   }
