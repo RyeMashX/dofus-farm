@@ -1,18 +1,23 @@
+/* Même charte que fm-dofus et dofus-craft-picker */
 :root {
   --bg: #121316; --card: #1b1d22; --card2: #15171b; --line: #2a2d35; --text: #e8e6e3; --muted: #9a9ca3;
-  --ok: #3cbf63; --info: #4a8ff0; --bad: #e0524d; --accent: #f0b84a; --accent-text: #1a1200;
+  --sc: #3cbf63; --sn: #4a8ff0; --ec: #e0524d; --accent: #f0b84a; --accent-text: #1a1200;
+  --ok: var(--sc); --info: var(--sn); --bad: var(--ec);
   --E: #e8c33a; --M: #4aaee8; --A: #e8556b; --S: #c25be8; --XP: #f0b884;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-header.top, nav.tabs, main, footer { max-width: 520px; margin: 0 auto; }
-body.pip header.top, body.pip nav.tabs, body.pip main { max-width: none; }
-header.top { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px; }
-h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+header.top, main, footer { max-width: 620px; margin: 0 auto; }
+body.pip header.top, body.pip main { max-width: none; }
+body.pip header.top h1 { display: none; }
+header.top { display: flex; align-items: center; gap: 10px; padding: 10px 10px 4px; flex-wrap: wrap; }
+header.top .actions { display: flex; align-items: center; gap: 6px; }
+h1 { font-size: 18px; margin: 0; letter-spacing: .02em; white-space: nowrap; }
 h2 { font-size: 15px; margin: 0; }
 h3 { font-size: 13px; margin: 8px 0 4px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 main { padding: 0 10px 10px; }
-footer { padding: 6px 10px 16px; }
+footer { padding: 0 10px 24px; }
+main { padding: 0 10px 40px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .card.ready { border-color: var(--ok); }
 .card.late { border-color: var(--accent); }
@@ -37,10 +42,11 @@ button:disabled { opacity: .4; cursor: default; }
 .gear { padding: 3px 8px; font-size: 15px; line-height: 1; min-width: 32px; height: 26px; display: inline-grid; place-items: center; }
 .gear .ic { width: 15px; height: 15px; display: block; }
 #pip.on { color: var(--accent); border-color: var(--accent); }
-nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 10px; }
-nav.tabs button { padding: 3px 9px; font-size: 12px; border-radius: 14px; background: transparent; }
-nav.tabs button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-nav.tabs button .cnt { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: var(--ok); color: #fff; font-size: 11px; font-weight: 700; }
+/* Onglets : barre segmentée, comme l'outil de craft */
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; background: transparent; padding: 4px 10px; }
+.seg button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.seg button .cnt { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: var(--ok); color: #fff; font-size: 11px; font-weight: 700; }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; background: var(--card2); border: 1px solid var(--line); white-space: nowrap; }
 .badge.ok { border-color: var(--ok); color: var(--ok); }
 .badge.acc { border-color: var(--accent); color: var(--accent); }
@@ -83,3 +89,27 @@ details[open] > summary::before { content: '▾'; }
 .note { font-size: 12px; color: var(--muted); margin: 4px 0; }
 .log li { font-size: 12px; color: var(--muted); }
 .pip-placeholder { text-align: center; }
+
+/* Capture et lecture : mêmes boutons que l'outil de craft */
+.ok { color: var(--sc); } .warn { color: var(--accent); } .bad { color: var(--ec); }
+button.cta-cap { background: #10261a; border-color: var(--sc); color: var(--sc); font-weight: 600; }
+button.cta-cap:hover, button.cta-cap.on { background: var(--sc); color: #fff; }
+button.busy { position: relative; color: transparent !important; }
+button.busy::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #0006; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.lect { border: 1px solid var(--accent); border-radius: 8px; padding: 6px 8px; margin-top: 8px; background: #1f1a10; }
+.lect h3 { font-size: 13px; margin: 2px 0; text-transform: none; letter-spacing: 0; color: var(--text); }
+.lect.ok-bloc { border-color: var(--sc); background: #10261a; }
+.alerte-bloc { border: 1px solid var(--accent); border-radius: 6px; padding: 4px 8px; }
+.tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.tag.urgent { background: var(--ec); color: #fff; } .tag.faire { background: var(--accent); color: var(--accent-text); } .tag.tard { background: #2a2d35; color: var(--muted); } .tag.ok-tag { background: var(--sc); color: #fff; }
+.modal { position: fixed; inset: 0; background: #000b; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.modal-box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; max-width: 1200px; max-height: 100%; overflow: auto; }
+.zones-wrap canvas { width: 100%; height: auto; cursor: crosshair; display: block; border-radius: 6px; }
+pre.brut { white-space: pre-wrap; font-size: 11px; color: var(--muted); background: var(--card2); border: 1px solid var(--line); border-radius: 6px; padding: 6px; max-height: 180px; overflow: auto; margin: 6px 0; }
+/* Tableaux au format de l'outil de craft */
+table.grid { font-size: 13px; }
+table.grid th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 4px 6px; }
+table.grid td { padding: 4px 6px; border-bottom: none; border-top: 1px solid #22252c; }
+.badge { font-size: 10px; font-weight: 700; padding: 1px 7px; }
+.badge.ok { background: #10261a; } .badge.acc { background: #1f1a10; }

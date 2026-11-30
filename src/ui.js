@@ -209,50 +209,52 @@ function addMountForm() {
 
 // ---- Onglet Scan ---------------------------------------------------------------------------
 function viewScan(c) {
-  const sc = ui.scan;
-  const zone = cap.getZone();
-  const capCard = `<div class="card"><div class="title"><h2>Capture du jeu</h2><span class="badge ${cap.isActive() ? 'ok' : ''}">${cap.isActive() ? 'active' : 'inactive'}</span></div>
-    <p class="note">Partage la <b>fenêtre</b> Dofus (pas l'écran entier), puis encadre une fois le panneau de filtres. Replie les sections Niveaux, Type, Génération et Capacités pour que Fertilité, Sexe, Sérénité, Statistiques et Couleurs tiennent à l'écran.</p>
-    <div class="row">${cap.isActive() ? '<button class="small secondary" data-act="capStop">Arrêter</button>' : `<button class="small primary" data-act="capStart" ${cap.canCapture() ? '' : 'disabled'}>Partager la fenêtre du jeu</button>`}
-    <button class="small secondary" data-act="zoneEdit" ${cap.isActive() ? '' : 'disabled'}>${zone ? 'Redéfinir la zone' : 'Encadrer le panneau'}</button>
-    <span class="muted small">${zone ? 'zone enregistrée' : 'zone à définir'}</span></div>
-    <p class="note">Sans partage : fais une capture du panneau (Cmd+Ctrl+Maj+4 sur Mac) et colle-la ici (Cmd+V) à l'étape voulue.</p>
-    ${ui.zoneEdit ? `<div class="form"><p class="note">Fais glisser pour encadrer le panneau de filtres, de « FILTRES » jusqu'au bas de la section Couleurs.</p><canvas id="zonecv" style="width:100%;cursor:crosshair;border-radius:6px"></canvas>
-      <div class="row"><button class="small primary" data-act="zoneSave">Enregistrer la zone</button><button class="small secondary" data-act="zoneCancel">Annuler</button></div></div>` : ''}</div>`;
-  const choose = `<div class="card"><h2>Lancer un scan</h2>
-    <div class="row"><button class="small" data-act="scanStart" data-mode="reserve">Réserve de l'étable (12)</button>
-    <button class="small" data-act="scanStart" data-mode="complet">Complet (${scanPlan(S, 'complet').length})</button></div>
-    <div class="row">${c.encs.map(e => `<button class="small secondary" data-act="scanStart" data-mode="enclos" data-n="${e.n}">Enclos ${e.n}</button>`).join('')}</div>
-    <p class="note">Réserve : après des captures ou des naissances. Complet : pour tout remettre à plat (réserve, fécondes, stériles, enclos). Enclos : vérifier un lot avant de changer ses jauges.</p></div>`;
-  if (!sc) return capCard + choose;
+  const sc = ui.scan, on = cap.isActive(), zone = cap.getZone();
+  const cur = sc && !sc.compare ? sc.steps[sc.idx] : null;
+  const head = `<div class="card"><div class="row"><h2>Plan de scan</h2>${sc ? `<span class="muted small">${esc(sc.label)}</span><div class="spacer"></div><button class="link small" data-act="scanAbort">abandonner</button>` : ''}</div>
+    <div class="row">
+      <button class="cta-cap${on ? ' on' : ''}" data-act="${on ? 'capStop' : 'capStart'}" ${cap.canCapture() ? '' : 'disabled'} title="Choisis la fenêtre du jeu dans la boîte de partage du navigateur">${on ? 'Capture en cours · arrêter' : 'Capturer le jeu'}</button>
+      <button class="primary${sc?.busy ? ' busy' : ''}" data-act="scanShot" ${on && zone && cur && !sc.busy ? '' : 'disabled'} title="Lit le panneau de filtres et l'ajoute à la capture en cours">Scanner</button>
+      <div class="spacer"></div>
+      <button class="secondary small" data-act="zoneEdit" ${on ? '' : 'disabled'} title="Indiquer où se trouve le panneau de filtres">Zones</button>
+    </div>
+    <div class="muted small">${!on ? 'Partage la fenêtre Dofus (pas l\'écran entier). Sans partage, colle une capture du panneau (Cmd+V).' : !zone ? 'Clique sur Zones et encadre le panneau de filtres, de « FILTRES » au bas de la section Couleurs.' : !sc ? 'Choisis un scan ci-dessous.' : cur ? 'Règle les filtres indiqués puis Scanner.' : 'Toutes les captures sont lues.'}</div>
+    ${sc ? `<div class="chips" style="margin-top:6px">${sc.steps.map((s, i) => `<span class="chip ${sc.results[s.id] ? 'ok' : ''}" data-act="scanGoto" data-i="${i}" style="${i === sc.idx && !sc.compare ? 'outline:1px solid var(--accent)' : ''}">${esc(stepShort(s))}</span>`).join('')}</div>` : ''}
+    ${cur ? scanStep(sc, cur) : ''}
+    ${ui.zoneEdit ? `<div class="modal"><div class="modal-box"><div class="row"><h2>Zone : panneau de filtres</h2><div class="spacer"></div><button class="secondary small" data-act="zoneCancel">Annuler</button></div>
+      <p class="muted small">Encadre le panneau de filtres, de « FILTRES » jusqu'au bas de la section Couleurs. Replie avant les sections Niveaux, Type, Génération et Capacités. Glisse pour dessiner.${zone ? ' La zone actuelle est en jaune.' : ''}</p>
+      <div class="zones-wrap"><canvas id="zonecv"></canvas></div></div></div>` : ''}</div>`;
+  if (!sc) return head + `<div class="card"><h2>Lancer un scan</h2>
+    <div class="row"><button class="secondary" data-act="scanStart" data-mode="reserve">Réserve de l'étable · 12</button>
+    <button class="secondary" data-act="scanStart" data-mode="complet">Complet · ${scanPlan(S, 'complet').length}</button></div>
+    <div class="row">${c.encs.map(e => `<button class="secondary small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">Enclos ${e.n}</button>`).join('')}</div>
+    <p class="note">Réserve : après des captures ou des naissances. Complet : tout remettre à plat (réserve, fécondes, stériles, enclos). Enclos : vérifier un lot avant de changer ses jauges.</p></div>`;
   const done = sc.steps.filter(s => sc.results[s.id]).length;
-  const cur = sc.steps[sc.idx];
-  const list = `<div class="card"><div class="title"><h2>Scan ${esc(sc.label)}</h2><span class="badge info">${done}/${sc.steps.length}</span><button class="small secondary" data-act="scanAbort">Abandonner</button></div>
-    <div class="chips">${sc.steps.map((s, i) => `<span class="chip ${sc.results[s.id] ? 'ok' : ''}" data-act="scanGoto" data-i="${i}" style="${i === sc.idx ? 'outline:1px solid var(--accent)' : ''}">${esc(stepShort(s))}</span>`).join('')}</div></div>`;
-  let body = '';
-  if (cur && !sc.compare) {
-    const pend = sc.pending[cur.id] || [];
-    const parsed = pend.length ? mergeParsed(pend) : null;
-    const chk = parsed ? checkStep(cur, parsed) : null;
-    body = `<div class="card"><h2>Capture ${sc.idx + 1} : ${esc(stepShort(cur))}</h2>
-      <div class="instr">${stepInstructions(cur).map(l => `<div class="l">${esc(l)}</div>`).join('')}</div>
-      <div class="row"><button class="primary" data-act="scanShot" ${(cap.isActive() && cap.getZone()) ? '' : 'disabled'}>${sc.busy ? 'Lecture…' : (pend.length ? '+ capture (suite de la liste)' : 'Scan')}</button>
-      ${pend.length ? '<button class="small secondary" data-act="scanRedo">Refaire</button>' : ''}<span class="muted small">${!cap.isActive() ? 'ou colle une capture (Cmd+V)' : ''}</span></div>
-      ${sc.preview ? `<img src="${sc.preview}" style="max-width:160px;max-height:220px;border:1px solid var(--line);border-radius:4px;float:right;margin-left:8px">` : ''}
-      ${parsed ? `<ul class="plain small">${Object.entries(parsed.couleurs).filter(([, v]) => v > 0).map(([k, v]) => `<li>${v} × ${tname(k)}</li>`).join('') || '<li>Aucune monture lue</li>'}</ul>
-        <p class="small muted">Sexe : ${parsed.sexe.F ?? '?'} ♀ / ${parsed.sexe.M ?? '?'} ♂ · Sérénité lue : ${parsed.serenity ? parsed.serenity.lo + ' à ' + parsed.serenity.hi : '?'}</p>
-        ${chk.errors.map(e => `<p class="note" style="color:var(--bad)">${esc(e)}</p>`).join('')}${chk.warns.map(e => `<p class="note">${esc(e)}</p>`).join('')}
-        <div class="row" style="clear:both"><button class="${chk.ok ? 'primary' : 'danger'} small" data-act="scanValidate">${chk.ok ? 'Valider et passer à la suivante' : 'Valider quand même'}</button></div>` : ''}
-      ${sc.error ? `<p class="note" style="color:var(--bad)">${esc(sc.error)}</p>` : ''}</div>`;
-  }
+  let tail = '';
   if (sc.compare || done === sc.steps.length) {
     const cmp = compare(S, sc.steps, sc.results, c.now);
-    body += `<div class="card"><h2>Comparaison avec l'outil</h2>
-      ${cmp.rows.length ? `<table class="grid"><tr><th>Tranche</th><th>Outil</th><th>Jeu</th></tr>${cmp.rows.map(r => `<tr><td>${esc(describeRow(r))}</td><td>${r.tool}</td><td><b>${r.game}</b></td></tr>`).join('')}</table>` : '<p class="note">Aucun écart sur les couleurs : l\'outil et le jeu sont alignés.</p>'}
+    tail = `<div class="card"><h2>Comparaison avec l'outil</h2>
+      ${cmp.rows.length ? `<table class="grid"><tr><th>Tranche</th><th>Outil</th><th>Jeu</th></tr>${cmp.rows.map(r => `<tr><td>${esc(describeRow(r))}</td><td>${r.tool}</td><td><b class="warn">${r.game}</b></td></tr>`).join('')}</table>` : '<p class="ok small">Aucun écart : l\'outil et le jeu sont alignés.</p>'}
       ${cmp.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
-      <div class="row">${cmp.rows.length ? '<button class="primary" data-act="scanApply">Aligner l\'outil sur le jeu</button>' : ''}<button class="small secondary" data-act="scanAbort">Fermer</button></div></div>`;
-  } else if (done > 0) body += `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture(s) validée(s))</button></div>`;
-  return capCard + list + body;
+      <div class="row">${cmp.rows.length ? '<button class="primary" data-act="scanApply">Aligner l\'outil sur le jeu</button>' : ''}<button class="secondary small" data-act="scanAbort">Fermer</button></div></div>`;
+  } else if (done > 0) tail = `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture${done > 1 ? 's' : ''} validée${done > 1 ? 's' : ''})</button></div>`;
+  return head + tail;
+}
+function scanStep(sc, cur) {
+  const pend = sc.pending[cur.id] || [];
+  const parsed = pend.length ? mergeParsed(pend) : null;
+  const chk = parsed ? checkStep(cur, parsed) : null;
+  const filters = `<div class="instr"><div class="off">Capture ${sc.idx + 1}/${sc.steps.length} · ${esc(stepShort(cur))} : règle les filtres</div>${stepInstructions(cur).map(l => `<div class="l">${esc(l)}</div>`).join('')}</div>`;
+  if (!parsed) return filters + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
+  const colors = Object.entries(parsed.couleurs).filter(([, v]) => v > 0);
+  return filters + `<div class="lect ${chk.ok ? 'ok-bloc' : ''}"><div class="row"><h3>Lecture à valider</h3><span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span><div class="spacer"></div><button class="link small" data-act="scanRedo">refaire</button></div>
+    ${sc.preview ? `<img src="${sc.preview}" style="max-width:130px;max-height:200px;border:1px solid var(--line);border-radius:4px;float:right;margin-left:8px">` : ''}
+    <ul class="plain small">${colors.map(([k, v]) => `<li><b>${v}</b> × ${tname(k)}</li>`).join('') || '<li class="muted">Aucune monture lue</li>'}</ul>
+    <div class="small muted">Sexe : ${parsed.sexe.F ?? '?'} ♀ / ${parsed.sexe.M ?? '?'} ♂ · Sérénité lue : ${parsed.serenity ? parsed.serenity.lo + ' à ' + parsed.serenity.hi : '?'}</div>
+    ${chk.errors.map(e => `<p class="bad small">${esc(e)}</p>`).join('')}${chk.warns.map(e => `<p class="warn small">${esc(e)}</p>`).join('')}
+    <p class="muted small">Liste coupée ? Fais défiler le panneau et clique à nouveau sur Scanner : les lignes sont fusionnées par nom.</p>
+    <div class="row" style="clear:both"><button class="${chk.ok ? 'primary' : 'danger'} small" data-act="scanValidate">${chk.ok ? 'Valider · capture suivante' : 'Valider quand même'}</button></div></div>`
+    + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
 }
 function stepShort(s) {
   if (s.kind === 'enclos') return `Enclos ${s.enclos}`;
@@ -277,7 +279,7 @@ function setupZoneCanvas() {
   const g = cv.getContext('2d');
   const draw = () => {
     g.drawImage(frame, 0, 0);
-    const z = ui.zoneEdit.rect;
+    const z = ui.zoneEdit.rect || ui.zoneEdit.current;
     if (z) { g.strokeStyle = '#f0b84a'; g.lineWidth = Math.max(2, frame.width / 300); g.strokeRect(z.x * cv.width, z.y * cv.height, z.w * cv.width, z.h * cv.height); }
   };
   draw();
@@ -285,7 +287,11 @@ function setupZoneCanvas() {
   const pos = ev => { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }; };
   cv.onmousedown = ev => { start = pos(ev); };
   cv.onmousemove = ev => { if (!start) return; const p = pos(ev); ui.zoneEdit.rect = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }; draw(); };
-  cv.onmouseup = () => { start = null; };
+  cv.onmouseup = () => {
+    start = null;
+    const z = ui.zoneEdit?.rect;
+    if (z && z.w > 0.02 && z.h > 0.02) { cap.setZone(z); ui.zoneEdit = null; render(); }
+  };
 }
 
 // ---- Onglet Lignées -------------------------------------------------------------------------
@@ -335,7 +341,7 @@ function viewCapture(c) {
     <table class="grid"><tr><th>Couleur</th><th>Il en faut encore</th><th>En réserve</th><th></th></tr>
     ${needs.map(n => `<tr><td>${esc(n.col)}</td><td><b>${n.need}</b>${n.need ? ` <span class="muted">(${n.nM}♂ ${n.nF}♀)</span>` : ''}</td><td>${n.have}</td><td>${n.created ? '' : '<span class="badge acc">jamais capturé</span>'}</td></tr>`).join('')}
     </table><p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / 2)}</b> filets multiplicateurs.</p></div>`;
-  const scanCard = `<div class="card"><h2>Après une session de capture</h2><p class="note">Le plus simple : scanne la réserve de l'étable (12 captures du panneau de filtres). L'outil se met à jour tout seul.</p><div class="row"><button class="primary small" data-act="scanStart" data-mode="reserve">Scanner la réserve</button></div></div>`;
+  const scanCard = `<div class="card"><h2>Après une session de capture</h2><p class="note">Le plus simple : scanne la réserve de l'étable (12 captures du panneau de filtres). L'outil se met à jour tout seul.</p><div class="row"><button class="primary small" data-act="scanStart" data-mode="reserve">Scanner la réserve · 12</button></div></div>`;
   const form = `<div class="card"><h2>Saisie manuelle (secours)</h2>
     <p class="note">Dans l'étable : filtre Type ${esc(SPECIES[sp].label)} et Génération 1, puis le filtre Sérénité bande par bande. Compte chaque couleur et chaque sexe, et note-les dans la colonne de la bande.</p>
     <table class="grid"><tr><th></th>${BANDS.map(b => `<th title="${esc(bandLabel(b.id))}">B${b.id + 1}<br><span class="muted small">${esc(b.lo)}<br>${esc(b.hi)}</span></th>`).join('')}</tr>
@@ -519,7 +525,7 @@ function onClick(ev) {
     case 'extract': run('extract', { id: +t.dataset.id }); break;
     case 'capStart': cap.start().then(render).catch(e => alert('Partage refusé ou impossible : ' + e.message)); break;
     case 'capStop': cap.stop(); render(); break;
-    case 'zoneEdit': try { ui.zoneEdit = { frame: cap.grab(), rect: cap.getZone() }; render(); } catch (e) { alert(e.message); } break;
+    case 'zoneEdit': try { ui.zoneEdit = { frame: cap.grab(), rect: null, current: cap.getZone() }; render(); } catch (e) { alert(e.message); } break;
     case 'zoneSave': if (ui.zoneEdit?.rect?.w > 0.02) { cap.setZone(ui.zoneEdit.rect); ui.zoneEdit = null; render(); } else alert('Encadre d\'abord le panneau.'); break;
     case 'zoneCancel': ui.zoneEdit = null; render(); break;
     case 'scanStart': {
@@ -625,7 +631,7 @@ pipBtn.onclick = async () => {
     catch { const link = pip.document.createElement('link'); link.rel = 'stylesheet'; link.href = ss.href; pip.document.head.appendChild(link); }
   }
   pip.document.title = 'Élevage Dofus';
-  const parts = ['header.top', 'nav.tabs', 'main'].map(sel => document.querySelector(sel));
+  const parts = ['header.top', 'main'].map(sel => document.querySelector(sel));
   const placeholder = document.createElement('div');
   placeholder.className = 'card pip-placeholder';
   placeholder.innerHTML = '<p>L\'outil est ouvert dans la fenêtre flottante.</p><p class="muted small">Ferme-la pour le ramener ici.</p>';
