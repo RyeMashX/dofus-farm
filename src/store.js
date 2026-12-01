@@ -1,5 +1,5 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
-import { TYPES, OPTI_PRICES_DEFAULT, FUELS, bandOf } from './data.js';
+import { TYPES, OPTI_PRICES_DEFAULT, FILET_PRICES_DEFAULT, FUELS, bandOf } from './data.js';
 import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds } from './engine.js';
 import { BANDS } from './data.js';
 
@@ -11,8 +11,8 @@ export function newState() {
     nextId: 1,
     settings: {
       species: 'muldo', enclosCount: 3, horizon: 3, xpFuel: 'philtre',
-      prices: { filet: 0, extrait: 0, philtre: 0, potion: 0, elixir: 0 },
-      optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: { ...OPTI_PRICES_DEFAULT }, volkorne: { ...OPTI_PRICES_DEFAULT } },
+      prices: { filets: { ...FILET_PRICES_DEFAULT }, extrait: 0, philtre: 0, potion: 0, elixir: 0 },
+      optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: {}, volkorne: {} },
     },
     mounts: [],
     enclos: [1, 2, 3, 4, 5, 6].map(n => ({ n, lot: null, xpGauge: 0 })),
@@ -245,7 +245,15 @@ export function load() {
 export function migrate(s) {
   const base = newState();
   const settings = { ...base.settings, ...(s.settings || {}) };
-  settings.prices = { ...base.settings.prices, ...((s.settings || {}).prices || {}) };
+  const old = (s.settings || {}).prices || {};
+  settings.prices = { ...base.settings.prices, ...old };
+  // ancien prix unique du filet → filets par espèce (le muldo reprend l'ancien prix s'il était renseigné)
+  settings.prices.filets = { ...FILET_PRICES_DEFAULT, ...(old.filets || {}), ...(old.filet > 0 && !old.filets ? { muldo: old.filet } : {}) };
+  delete settings.prices.filet;
+  // les Optimakina dragodinde et volkorne n'ont pas les prix des muldos : on retire la copie par défaut
+  const same = o => o && Object.keys(OPTI_PRICES_DEFAULT).every(g => o[g] === OPTI_PRICES_DEFAULT[g]);
+  settings.optiPrices = { muldo: {}, dragodinde: {}, volkorne: {}, ...(settings.optiPrices || {}) };
+  for (const sp of ['dragodinde', 'volkorne']) if (same(settings.optiPrices[sp])) settings.optiPrices[sp] = {};
   return { ...base, ...s, settings, stats: { ...base.stats, ...(s.stats || {}) } };
 }
 export function save(s) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} }

@@ -187,5 +187,7 @@ export const XP_LEVEL_100 = 172668, XP_LEVEL_200 = 867582, XP_LEVEL_2 = 19;
 
 // Optimakina : +20 % sur la génération cible (confirmé en jeu). Prix HDV relevés le 29/11/2026 (muldos).
 export const OPTI_BONUS = 0.20;
-export const OPTI_PRICES_DEFAULT = { 2: 6077, 3: 8498, 4: 8581, 5: 13373, 6: 19175, 7: 15928, 8: 24544, 9: 39919, 10: 44644 };
+export const OPTI_PRICES_DEFAULT = { 2: 6077, 3: 8498, 4: 8581, 5: 13373, 6: 19175, 7: 15928, 8: 24544, 9: 39919, 10: 44644 };  // muldos
+// Filets multiplicateurs (2 montures par capture), prix HDV relevés par Charles le 02/12/2026
+export const FILET_PRICES_DEFAULT = { muldo: 6581, dragodinde: 10886, volkorne: 4508 };
 export const OPTI_CRAFT_LEVEL = { 2: 33, 3: 53, 4: 73, 5: 93, 6: 113, 7: 133, 8: 153, 9: 171, 10: 189 };

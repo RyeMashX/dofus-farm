@@ -1,7 +1,7 @@
 // Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
 import {
   TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, XP_TIERS, FUELS, SIZES,
-  OPTI_BONUS, OPTI_PRICES_DEFAULT, pairId, CHILDREN_OF,
+  OPTI_BONUS, OPTI_PRICES_DEFAULT, FILET_PRICES_DEFAULT, pairId, CHILDREN_OF,
 } from './data.js';
 
 // ---- Formats ---------------------------------------------------------------------------
@@ -351,8 +351,14 @@ export function inventory(state, sp) {
 const tot = o => (o ? o.M + o.F : 0);
 
 // ---- Valeur d'une monture et règle de l'Optimakina ---------------------------------------
+// Prix du filet multiplicateur de l'espèce (une capture = 2 montures)
+export function filetPrice(settings, sp) {
+  return settings.prices?.filets?.[sp] ?? FILET_PRICES_DEFAULT[sp] ?? 0;
+}
 export function optiPrice(settings, sp, gen) {
-  return settings.optiPrices?.[sp]?.[gen] ?? OPTI_PRICES_DEFAULT[gen] ?? 0;
+  // prix inconnu = null : l'Optimakina n'est alors jamais conseillée
+  const v = settings.optiPrices?.[sp]?.[gen] ?? (sp === 'muldo' ? OPTI_PRICES_DEFAULT[gen] : null);
+  return v > 0 ? v : null;
 }
 // Coût attendu d'un accouplement réussi, avec et sans Optimakina
 // Règle de Charles : l'Optimakina vaut le coup si son prix est inférieur au gain de probabilité
@@ -363,12 +369,13 @@ export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0 }) {
   const dp = p1 - p0;
   const redo = parentsValue / p0 + fert;
   const saving = dp * redo;
-  return { p0, p1, dp, redo, saving, use: dp > 0 && price < saving, costNo: parentsValue / p0, costYes: (parentsValue + price) / p1 };
+  const known = price != null;
+  return { p0, p1, dp, redo, saving, use: known && dp > 0 && price < saving, costNo: parentsValue / p0, costYes: known ? (parentsValue + price) / p1 : Infinity };
 }
 // Valeur « en kamas » d'une monture féconde : capture ou parents, carburant, échecs et Optimakina éventuelle
 export function typeValues(sp, settings) {
   const L = stdLot(settings).level, V = {}, opti = {};
-  const { perMount: fert } = lotCost(settings), g1 = (settings.prices?.filet ?? 0) / 2;
+  const { perMount: fert } = lotCost(settings), g1 = filetPrice(settings, sp) / 2;
   for (const t of TYPES_BY_SP[sp]) {
     if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
     let best = Infinity, bestOpti = false;
