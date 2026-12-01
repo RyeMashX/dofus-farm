@@ -215,3 +215,26 @@ test('sexe vérifié par les cases cochées quand les nombres sont illisibles (v
   const r = checkStep(step, parsePanel(lines, { tab: 'etable' }));
   assert.equal(r.state, 'ok', JSON.stringify(r.items));
 });
+
+test('comptes lus avec de mauvais filtres effacés quand les filtres sont corrigés', () => {
+  const step = scanPlan(newState(), 'reserve').find(s => s.band === 0 && s.sex === 'F');
+  // Capture 1 : sérénité fausse, 2 Pourpre lus → rouge
+  const c1 = { ...parsePanel(SCAN_CHARLES.replace('-4001', '-4002')), couleurs: { 'muldo:Pourpre': 2 }, seen: ['sexe', 'serenite', 'couleurs'] };
+  let m = mergeParsed([c1], step);
+  assert.equal(checkStep(step, m).state, 'bad');
+  // Capture 2 : sérénité corrigée, section Couleurs pas sur la capture → les 2 Pourpre ne doivent pas rester
+  const c2 = parsePanel(SCAN_CHARLES);
+  m = mergeParsed([c1, c2], step);
+  assert.deepEqual(m.couleurs, {});
+  assert.ok(m.reset);
+  assert.equal(checkStep(step, m).items.find(i => i.k === 'Montures').s, 'wait');
+  // Capture 3 : section Couleurs avec les bons filtres → 1 Pourpre, et on cumule ensuite
+  const c3 = { ...parsePanel(''), couleurs: { 'muldo:Pourpre': 1, 'muldo:Orchidée': 1 }, seen: ['couleurs'] };
+  m = mergeParsed([c1, c2, c3], step);
+  assert.deepEqual(m.couleurs, { 'muldo:Pourpre': 1, 'muldo:Orchidée': 1 });
+  assert.equal(checkStep(step, m).state, 'ok', JSON.stringify(checkStep(step, m).items));
+  // Capture 4 : filtres de nouveau faux → tout est réécrasé par cette capture
+  const c4 = { ...parsePanel(SCAN_CHARLES.replace('-4001', '-2001')), couleurs: { 'muldo:Doré': 3 }, seen: ['serenite', 'couleurs'] };
+  m = mergeParsed([c1, c2, c3, c4], step);
+  assert.deepEqual(m.couleurs, { 'muldo:Doré': 3 });
+});

@@ -262,7 +262,7 @@ function filterCard(step, prev, idx, total) {
 }
 // Lecture d'une étape : captures fusionnées, puis correction manuelle éventuelle des quantités
 function stepParsed(sc, cur) {
-  const p = mergeParsed(sc.pending[cur.id] || []);
+  const p = mergeParsed(sc.pending[cur.id] || [], cur);
   const man = sc.manual?.[cur.id];
   if (man) { p.couleurs = { ...man }; if (!p.seen.includes('couleurs')) p.seen.push('couleurs'); p.manual = true; }
   return p;
@@ -294,6 +294,7 @@ function scanStep(sc, cur) {
     <div class="row chk-row"><div class="chk-inline">${inline}</div><div class="spacer"></div>${tag}</div>
     ${chk.errors.length && any ? `<div class="errs">${chk.errors.map(e => `<div>${esc(e)}</div>`).join('')}</div>` : ''}
     ${state === 'wait' && pend.length && !sc.edit && mont.s === 'wait' ? `<div class="warn small">${esc(mont.t)}</div>` : ''}
+    ${parsed.reset && !parsed.manual && !sc.edit ? '<div class="warn small">Filtres changés : les montures lues avant cette capture sont effacées. Rescanne la section Couleurs.</div>' : ''}
     ${montures}
     <div class="row">${buttons}</div>
     ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px">${sc.raw ? `<pre class="brut" id="raw">${esc(sc.raw)}</pre>` : ''}</details>` : ''}

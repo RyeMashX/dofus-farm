@@ -208,21 +208,39 @@ export function checkStep(step, p) {
   return { ok: !errors.length, errors, warns, colorTotal, items, state };
 }
 
-// Fusionne les captures d'une même étape dans l'ordre : chaque information prend la valeur de la capture
-// la plus récente qui l'a lue ; ce qu'une capture ne montre pas garde la valeur précédente.
-// Ex. : capture 1 → Sexe F, Pourpre 2 ; capture 2 → Sérénité -5000 à -4001, Pourpre 1
-//       résultat → Sexe F, Sérénité -5000 à -4001, Pourpre 1
-export function mergeParsed(list) {
-  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [], checked: {}, tab: null };
+// Fusionne les captures d'une même étape, dans l'ordre.
+// Réglages lus (onglet, sérénité, cases cochées) : la capture la plus récente qui les montre l'emporte.
+// Comptes lus (couleurs, sexe, fertilité…) : ils ne valent que pour les filtres réglés au moment de la capture, donc
+//  - filtres faux : la capture remplace entièrement les comptes ;
+//  - filtres qui redeviennent bons : on repart des seuls comptes de cette capture ;
+//  - filtres bons (ou pas encore lus) avant et après : on cumule, la valeur la plus récente l'emporte.
+const COUNTS = ['type', 'generation', 'fertilite', 'sexe', 'statistiques', 'couleurs'];
+const emptyParsed = () => ({ type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [], checked: {}, tab: null });
+function combine(base, p, keepCounts) {
+  const out = emptyParsed();
+  out.tab = p.tab || base.tab;
+  out.serenity = p.serenity || base.serenity;
+  for (const [sec, v] of Object.entries(base.checked)) out.checked[sec] = { ...v };
+  for (const [sec, v] of Object.entries(p.checked || {})) Object.assign(out.checked[sec] ||= {}, v);
+  out.seen = [...new Set([...base.seen.filter(x => keepCounts || !COUNTS.includes(x)), ...(p.seen || [])])];
+  for (const k of COUNTS) out[k] = { ...(keepCounts ? base[k] : {}), ...p[k] };
+  out.unread = [...(p.unread || [])];
+  return out;
+}
+const filterState = (step, p) => {
+  const it = checkStep(step, p).items.filter(i => i.k !== 'Montures');
+  return it.some(i => i.s === 'bad') ? 'bad' : it.some(i => i.s === 'wait') ? 'wait' : 'ok';
+};
+export function mergeParsed(list, step = null) {
+  let out = emptyParsed(), prevBad = false;
   for (const p of list) {
-    if (p.tab) out.tab = p.tab;
-    if (p.serenity) out.serenity = p.serenity;
-    for (const [sec, v] of Object.entries(p.checked || {})) Object.assign(out.checked[sec] ||= {}, v);
-    for (const s of p.seen || []) if (!out.seen.includes(s)) out.seen.push(s);
-    for (const k of ['type', 'generation', 'fertilite', 'sexe', 'statistiques', 'couleurs']) Object.assign(out[k], p[k]);
+    const fresh = combine(out, p, false);
+    if (!step) { out = combine(out, p, true); continue; }
+    const hadCounts = COUNTS.some(k => Object.keys(out[k]).length);
+    if (filterState(step, fresh) === 'bad' || prevBad) { out = fresh; out.reset = hadCounts; }
+    else out = combine(out, p, true);
+    prevBad = filterState(step, out) === 'bad';
   }
-  // Lignes non reconnues : seulement celles de la dernière capture
-  out.unread = list.length ? [...(list[list.length - 1].unread || [])] : [];
   out.captures = list.length;
   return out;
 }
