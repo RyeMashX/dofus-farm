@@ -87,7 +87,6 @@ const groupTiles = ids => {
   for (const g of summarize(S, ids)) (by[g.type] ||= { type: g.type, gen: g.gen, F: 0, M: 0 })[g.sex] += g.n;
   return `<div class="tiles">${Object.values(by).map(t => `<div class="tile" title="${tname(t.type)} · gen ${t.gen}">${ico(t.type)}<span class="lib">${tname(t.type)}</span><span class="spacer"></span>${t.F ? `<b class="sex-F">${t.F}<small>♀</small></b>` : ''}${t.M ? `<b class="sex-M">${t.M}<small>♂</small></b>` : ''}</div>`).join('')}</div>`;
 };
-const groupList = (ids) => `<ul class="plain">${summarize(S, ids).map(g => `<li>${g.n} × ${tico(g.type)} ${sexIcon(g.sex)} <span class="muted small">gen ${g.gen}</span></li>`).join('')}</ul>`;
 const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
   .map(t => `<option value="${t.key}" ${sel === t.key ? 'selected' : ''}>gen ${t.gen} · ${esc(t.name)}</option>`).join('');
@@ -137,7 +136,6 @@ function stepCard(e, c) {
       ? `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b> si tu avances maintenant, <b>${st.xp.levelRef}</b> si tu attends ${fmtTime(st.xp.refAt, c.now)}. Soit +${(dLvl * 0.3).toFixed(1)} % de chance sur un accouplement entre deux montures de ce lot.</p>`
       : `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b>.</p>`;
   }
-  const open = ui.open === 'adv' + e.n;
   const head = `<div class="title"><h2>Enclos ${e.n} · étape ${st.step} → ${st.step < 3 ? st.step + 1 : 'sortie'}</h2><span class="badge ${late > 3600 ? 'acc' : 'ok'}">prête depuis ${fmtDur(late)}</span></div>`;
   let body;
   if (st.step < 3) {
@@ -148,12 +146,11 @@ function stepCard(e, c) {
     body = `<p>Les ${lot.ids.length} montures sont fécondes : sors-les dans l'étable.</p>
       <div class="row small"><label>Niveau affiché en jeu (facultatif) <input class="num" type="number" min="1" max="200" id="lvl${e.n}"></label></div>`;
   }
-  return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${xp}
+  return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${groupTiles(lot.ids)}${xp}
     <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">Fait</button>
     <label class="small muted">à <input type="time" id="at${e.n}"></label><span class="spacer"></span>
     <button class="link small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">vérifier (scan)</button>
-    <button class="link small" data-act="toggle" data-k="adv${e.n}">${open ? 'masquer' : 'contenu du lot'}</button></div>
-    ${open ? groupList(lot.ids) : ''}</div>`;
+</div></div>`;
 }
 
 function lotCard(l, c) {
@@ -527,7 +524,7 @@ function viewFecondation(c) {
       ${pricesMissing() ? '<p class="note" style="color:var(--accent)">Prix pas renseignés dans ⚙ : l\'outil ne peut pas juger si l\'Optimakina vaut le coup.</p>' : ''}
       ${couples.map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
     : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
-  const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupList(idle.map(m => m.id))}
+  const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupTiles(idle.map(m => m.id))}
     <div class="row"><button class="small secondary" data-act="toggle" data-k="free">Accouplement libre</button></div>${ui.open === 'free' ? freeMateForm() : ''}</div>` : '';
   return list + idleHtml;
 }
