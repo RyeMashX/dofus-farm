@@ -197,7 +197,7 @@ function mateForm(a, b, target, opti) {
 function viewEnclos(c) {
   const cards = c.encs.map(e => {
     if (!e.lot) return `<div class="card dim"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge">vide</span></div>
-      ${encGauges(e, c)}</div>`;
+      <div class="sec-h">Jauges de l'enclos</div>${encGauges(e, c)}</div>`;
     return lotView(e, c);
   }).join('');
   return cards + etableCard(c);
@@ -238,14 +238,15 @@ function lotView(e, c) {
     <div class="lvb"><i class="lvb-e" style="width:${P(L.endStep)}"></i><i class="lvb-n" style="width:${P(L.now)}"></i></div>
     <div class="lvt"><span>${L.start}</span><span>${L.final}</span></div>
     </div>`;
-  return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+  return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
+    <div class="sec-h">Jauges de l'enclos</div>
     ${encGauges(e, c)}
-    <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span>${st.fertDone ? `<b class="ok">Prête</b>&nbsp;depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b>&nbsp;<span class="muted">(${fmtDur(st.remaining)})</span>`}</div>
-    ${frise}
-    <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
-    ${groupTiles(e.lot.ids)}
-    <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
-    ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
+    <div class="lotbox"><div class="lotbox-h"><b>Lot</b><span class="muted small">${e.lot.ids.length} montures</span><span class="spacer"></span><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+      <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span><span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span></div>
+      ${frise}
+      <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
+      ${groupTiles(e.lot.ids)}
+      <div class="row"><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div></div></div>`;
 }
 // Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
@@ -294,12 +295,6 @@ const curXp = e => { if (!e.lot) return e.xpGauge; const st = stepStatus(e, Date
 function xpGaugeForm(e) {
   return `<div class="form"><div class="row small"><label>Jauge XP de l'enclos, valeur en jeu maintenant <input class="num" type="number" min="0" max="200000" step="1000" id="xpg" value="${Math.round(curXp(e))}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">Enregistrer</button></div>
     <p class="note">Après une recharge, tape la valeur affichée sur la jauge de l'enclos. L'XP déjà gagnée est conservée, et le calcul repart de cette valeur.</p></div>`;
-}
-function fixForm(e) {
-  const d = new Date(e.lot.stepStart), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return `<div class="form"><div class="row small"><label>Étape <select id="fstep">${[1, 2, 3].map(n => `<option ${n === e.lot.step ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label>commencée à <input type="time" id="fstart" value="${hm}"></label><label>Jauge XP actuelle <input class="num" type="number" id="xpg" value="${Math.round(curXp(e))}"></label></div>
-    <div class="row"><button class="small primary" data-act="fixLot" data-n="${e.n}">Enregistrer</button></div></div>`;
 }
 // Étable en matrice : une ligne par type (image + nom), une colonne par bande de sérénité puis fécondes et stériles.
 // Chaque case : ♀ en haut, ♂ en bas ; le fond s'intensifie avec le nombre.
@@ -706,15 +701,6 @@ function onClick(ev) {
       break;
     }
     case 'cancelLot': if (confirm(`Annuler le lot de l'enclos ${n} ? Les montures retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) { run('cancelLot', { n }); done(`Enclos ${n} : lot annulé`); } break;
-    case 'fixLot': {
-      const step = +$('#fstep').value; const v = $('#fstart').value;
-      const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0);
-      if (d.getTime() > Date.now() + 60e3) d.setDate(d.getDate() - 1);
-      const xv = +$('#xpg').value, xBefore = Math.round(curXp(S.enclos[n - 1]));
-      run('setStep', { n, step, stepStart: d.getTime() });
-      if (xv !== xBefore) run('setXpGauge', { n, value: xv });
-      ui.open = null; render(); done(`Enclos ${n} : corrigé`); break;
-    }
     case 'setGauge': {
       const g = t.dataset.g, value = +$('#gv').value;
       if (g === 'XP') run('setXpGauge', { n, value }); else run('setGauge', { n, g, value });
