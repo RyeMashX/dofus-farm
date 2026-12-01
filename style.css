@@ -425,3 +425,5 @@ table.capt th .small { font-size: 9.5px; }
 .seg-in > button + button { border-left: 1px solid var(--line); }
 .seg-in > button.on { background: var(--accent); color: var(--accent-text); }
 .seg-in > button.on b { color: var(--accent-text); }
+.eg-c.hors { border-color: var(--ec); }
+.warnline { margin: 4px 0; font-size: 12px; color: #f08a86; }

@@ -290,13 +290,24 @@ function encGauges(e, c) {
   const val = g => g === 'XP' ? curXp(e) : gaugeNow(e, g, c.now);
   const order = ['A', 'E', 'M', 'S+', 'S-', 'XP'];
   const open = order.find(g => ui.open === `gv${e.n}-${g}`);
+  // Jauge active alors que les montures ne sont pas dans sa plage de sérénité : elles n'en profitent pas
+  const ZONE = { E: [-5000, -1], M: [-2000, 2000], A: [0, 5000] };
+  const ser = e.lot ? lotProgress(e, c.now, S.settings).ser : null;
+  const hors = g => {
+    if (!ser || !ZONE[g] || !act.includes(g)) return null;
+    const [zlo, zhi] = ZONE[g], [lo, hi] = ser;
+    if (hi < zlo || lo > zhi) return 'tout';
+    if (lo < zlo || hi > zhi) return 'partie';
+    return null;
+  };
+  const warns = ['E', 'M', 'A'].filter(hors).map(g => `<p class="warnline">⚠ ${esc(GAUGES[g].label)} active, mais les montures sont entre ${fmtInt(ser[0])} et ${fmtInt(ser[1])} : ${hors(g) === 'tout' ? 'aucune' : 'une partie seulement'} n'est dans sa plage (${fmtInt(ZONE[g][0])} à ${fmtInt(ZONE[g][1])})${hors(g) === 'tout' ? ', elles n\'en profitent pas' : ''}.</p>`).join('');
   const cell = g => {
     const on = act.includes(g), off = !on && full;
     const tip = on ? `${GAUGES[g].label} active : clique pour la désactiver` : off ? `Déjà ${MAX_ACTIVE} jauges actives : désactive-en une d'abord` : `Clique pour activer ${GAUGES[g].label}`;
-    return `<div class="eg-c${on ? ' on' : ''}${open === g ? ' sel' : ''}"><button class="gsw${on ? ' on' : ''}" data-act="toggleGauge" data-n="${e.n}" data-g="${g}" title="${esc(tip)}" ${off ? 'disabled' : ''}>${gChip(g)}</button><span class="eg-v">${fmtInt(Math.round(val(g)))}</span><button class="eg-e" data-act="toggle" data-k="gv${e.n}-${g}" title="Modifier : valeur lue en jeu">${ICO_EDIT}</button></div>`;
+    return `<div class="eg-c${on ? ' on' : ''}${hors(g) ? ' hors' : ''}${open === g ? ' sel' : ''}"><button class="gsw${on ? ' on' : ''}" data-act="toggleGauge" data-n="${e.n}" data-g="${g}" title="${esc(tip)}" ${off ? 'disabled' : ''}>${gChip(g)}</button><span class="eg-v">${fmtInt(Math.round(val(g)))}</span><button class="eg-e" data-act="toggle" data-k="gv${e.n}-${g}" title="Modifier : valeur lue en jeu">${ICO_EDIT}</button></div>`;
   };
   const form = open ? `<div class="form row small">${gChip(open)}<label>${esc(GAUGES[open].label)} en jeu maintenant <input class="num" type="number" min="0" max="200000" step="10" id="gv" value="${Math.round(val(open))}"></label><button class="small primary" data-act="setGauge" data-n="${e.n}" data-g="${open}">Enregistrer</button></div>` : '';
-  return `<div class="sec-h">Jauges de l'enclos <span class="sec-s">${act.length}/${MAX_ACTIVE} actives · icône = interrupteur</span></div><div class="egs">${order.map(cell).join('')}</div>${form}`;
+  return `<div class="sec-h">Jauges de l'enclos <span class="sec-s">${act.length}/${MAX_ACTIVE} actives</span></div><div class="egs">${order.map(cell).join('')}</div>${warns}${form}`;
 }
 // Modifier les montures d'un enclos : retirer vers l'étable, ajouter depuis l'étable (10 au plus)
 function lotEdit(e) {
