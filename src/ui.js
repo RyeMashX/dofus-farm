@@ -238,7 +238,7 @@ function lotView(e, c) {
       <span class="lv"><span class="muted">actuel</span> <b>${L.now}</b></span>${L.xpStep && L.endStep > L.now ? `<span class="lv"><span class="muted">fin d'étape</span> <b>${L.endStep}</b></span>` : ''}<span class="lv"><span class="muted">fécondation</span> <b class="lv-f">${L.final}</b></span></div>
     <div class="lvb"><i class="lvb-e" style="width:${P(L.endStep)}"></i><i class="lvb-n" style="width:${P(L.now)}"></i></div>
     <div class="lvt"><span>${L.start}</span><span>${L.final}</span></div>
-    <div class="bl-g"><span class="muted small">Jauge XP de l'enclos</span><div class="bl-b xp"><i style="width:${pctW(pr.xpGauge, 200000)};background:${GAUGES.XP.color}"></i>${[80000, 140000, 180000].map(t => `<b style="left:${pctW(t, 200000)}"></b>`).join('')}</div><span class="bl-v">${fmtInt(Math.round(pr.xpGauge / 1000))} k</span></div></div>`;
+    </div>`;
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
     <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span>${st.fertDone ? `<b class="ok">Prête</b>&nbsp;depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b>&nbsp;<span class="muted">(${fmtDur(st.remaining)})</span>`}</div>
     ${frise}
