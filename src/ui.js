@@ -232,8 +232,7 @@ function lotView(e, c) {
   const moving = st.step === 2, arrived = st.step === 3 || (moving && !pr.serMoving);
   // sérénité réelle : la plus basse du groupe s'il faut monter, la plus haute s'il faut descendre
   const which = pr.serDir > 0 ? 'lo' : 'hi', serEd = ui.open === 'ser' + e.n;
-  const serForm = serEd ? `<div class="form row small"><label>Sérénité ${which === 'lo' ? 'la plus basse' : 'la plus haute'} du groupe, en jeu <input class="num" type="number" min="-5000" max="5000" id="serv" value="${which === 'lo' ? slo : shi}"></label><button class="small primary" data-act="setSer" data-n="${e.n}" data-which="${which}">Enregistrer</button>
-    <p class="note" style="width:100%;margin:2px 0 0">Elle fixe le déplacement à prévoir à l'étape 2 : ${which === 'lo' ? 'faire passer la plus basse à 0 ou plus (plage de l\'Amour)' : 'faire passer la plus haute à -1 ou moins (plage de l\'Endurance)'}.</p></div>` : '';
+  const serForm = serEd ? `<div class="form row small"><label>Sérénité ${which === 'lo' ? 'minimum' : 'maximum'} du groupe <input class="num" type="number" min="-5000" max="5000" id="serv" value="${which === 'lo' ? slo : shi}"></label><button class="small primary" data-act="setSer" data-n="${e.n}" data-which="${which}">Enregistrer</button></div>` : '';
   const lane = (g, lo, hi, row) => `<i class="sl-z" style="left:${X(lo)};width:${W(lo, hi)};top:${row * 33.3}%;background:${GAUGES[g].color}"><span>${GSVG[g]}</span></i>`;
   const serHead = moving && !arrived ? `<b>${B(pr.bandFrom)} → ${B(pr.bandTo)}</b><span class="muted">${fmtInt(pr.shiftDone)} / ${fmtInt(pr.shift)}</span>`
     : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>`;
