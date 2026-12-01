@@ -308,6 +308,30 @@ export function compare(state, steps, results, now = Date.now()) {
   return { rows, notes };
 }
 
+// Totaux du scan pour les contrôles de cohérence : lu en jeu et enregistré dans l'outil, sur les tranches scannées
+export function scanTotals(state, steps, results) {
+  const mk = () => ({ total: 0, F: 0, M: 0, byType: {}, byKind: {} });
+  const game = mk(), tool = mk(), slices = [];
+  for (const step of steps) {
+    const p = results[step.id]; if (!p) continue;
+    const { ms, byType } = modelSlice(state, step);
+    const n = Object.values(p.couleurs).reduce((a, v) => a + v, 0);
+    game.total += n; tool.total += ms.length;
+    game.byKind[step.kind] = (game.byKind[step.kind] || 0) + n;
+    tool.byKind[step.kind] = (tool.byKind[step.kind] || 0) + ms.length;
+    if (step.sex) game[step.sex] += n;
+    else { game.F += p.sexe.F ?? 0; game.M += p.sexe.M ?? 0; }
+    for (const m of ms) tool[m.sex] = (tool[m.sex] || 0) + 1;
+    for (const [k, v] of Object.entries(p.couleurs)) if (v) game.byType[k] = (game.byType[k] || 0) + v;
+    for (const [k, v] of Object.entries(byType)) tool.byType[k] = (tool.byType[k] || 0) + v;
+    const keys = [...new Set([...Object.keys(byType), ...Object.keys(p.couleurs)])]
+      .map(k => ({ type: k, game: p.couleurs[k] || 0, tool: byType[k] || 0 })).filter(r => r.game || r.tool)
+      .sort((a, b) => b.game - a.game || b.tool - a.tool);
+    slices.push({ step, n, tool: ms.length, rows: keys, diff: keys.some(r => r.game !== r.tool) });
+  }
+  return { game, tool, slices };
+}
+
 // Applique les comptes lus : l'état de l'outil s'aligne sur le jeu pour chaque tranche scannée
 export function applyScan(state, steps, results, now = Date.now()) {
   let s = state;

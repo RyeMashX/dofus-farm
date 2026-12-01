@@ -201,3 +201,17 @@ details.flt[open] > summary { margin-bottom: 4px; }
 .fg.chg { border-color: var(--accent); background: var(--accent); }
 .fg.chg > span { color: var(--accent-text); } .fg.chg > span + span { border-left-color: #b8892f; }
 .fg.chg .sex-F, .fg.chg .sex-M { color: var(--accent-text); }
+
+/* Résultat du scan */
+.kpis.k4 { grid-template-columns: repeat(4, 1fr); }
+.kpi { position: relative; }
+.kpi.dif, .case.dif, .sl.dif { border-color: var(--accent); }
+.was { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 600; color: var(--accent); }
+.kpi .was { margin-left: 0; }
+h3.sub { font-size: 12px; color: var(--muted); font-weight: 600; margin: 10px 0 0; text-transform: uppercase; letter-spacing: .04em; }
+details.det { margin: 10px 0 4px; border-top: 1px solid var(--line); padding-top: 6px; }
+details.det > summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
+.sl { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
+.sl-h { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.sl-n { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sl .cases { margin: 6px 0 0; }

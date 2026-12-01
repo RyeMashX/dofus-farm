@@ -5,7 +5,7 @@ import {
   cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
-import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, describeRow } from './scan.js';
+import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
 import * as cap from './capture.js';
 import { mountImg } from './icons.js';
 
@@ -237,12 +237,33 @@ function viewScan(c) {
   let tail = '';
   if (sc.compare || done === sc.steps.length) {
     const cmp = compare(S, sc.steps, sc.results, c.now);
-    tail = `<div class="card"><h2>Comparaison avec l'outil</h2>
-      ${cmp.rows.length ? `<table class="grid"><tr><th>Tranche</th><th>Outil</th><th>Jeu</th></tr>${cmp.rows.map(r => `<tr><td>${esc(describeRow(r))}</td><td>${r.tool}</td><td><b class="warn">${r.game}</b></td></tr>`).join('')}</table>` : '<p class="ok small">Aucun écart : l\'outil et le jeu sont alignés.</p>'}
-      ${cmp.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
-      <div class="row">${cmp.rows.length ? '<button class="primary" data-act="scanApply">Aligner l\'outil sur le jeu</button>' : ''}<button class="secondary small" data-act="scanAbort">Fermer</button></div></div>`;
+    tail = scanSummary(cmp, scanTotals(S, sc.steps, sc.results), sc);
   } else if (done > 0) tail = `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture${done > 1 ? 's' : ''} validée${done > 1 ? 's' : ''})</button></div>`;
   return head + tail;
+}
+// Résumé du scan : KPIs lus en jeu (avec l'enregistré de l'outil si différent), puis détail par tranche replié
+function scanSummary(cmp, t, sc) {
+  const SCOPE = { reserve: 'Étable · fertiles non fécondes', complet: 'Étable et enclos', enclos: 'Enclos ' + (sc.steps[0]?.enclos ?? '') };
+  const part = t.slices.length < sc.steps.length ? ` · ${t.slices.length}/${sc.steps.length} captures` : '';
+  const G = t.game, O = t.tool;
+  const was = (g, o) => g !== o ? `<span class="was">avant ${o}</span>` : '';
+  const kpi = (v, l, o) => `<div class="kpi${v !== o ? ' dif' : ''}"><div class="v">${v}</div><div class="l">${l}</div>${was(v, o)}</div>`;
+  const KL = { reserve: 'Réserve', feconde: 'Fécondes', sterile: 'Stériles', enclos: 'Enclos' };
+  const kinds = Object.keys(G.byKind);
+  const types = [...new Set([...Object.keys(G.byType), ...Object.keys(O.byType)])]
+    .map(k => [k, G.byType[k] || 0, O.byType[k] || 0]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+  const caseT = ([k, g, o]) => `<div class="case mt${g !== o ? ' dif' : ''}${g ? '' : ' vide'}" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${g}${was(g, o)}</span></div>`;
+  const nDiff = t.slices.filter(x => x.diff).length;
+  const slice = x => `<div class="sl${x.diff ? ' dif' : ''}"><div class="sl-h"><b>${esc(stepShort(x.step))}</b>${x.step.band != null ? `<span class="muted">${esc(bandLabel(x.step.band))}</span>` : ''}<span class="spacer"></span><span class="sl-n">${x.n}${was(x.n, x.tool)}</span></div>
+      ${x.rows.length ? `<div class="cases mts">${x.rows.map(r => caseT([r.type, r.game, r.tool])).join('')}</div>` : ''}</div>`;
+  return `<div class="card"><div class="row"><h2>Résultat du scan</h2><span class="muted small">${SCOPE[sc.mode]}${part}</span><span class="spacer"></span>${cmp.rows.length ? `<span class="warn small">${cmp.rows.length} écart${cmp.rows.length > 1 ? 's' : ''} avec l'outil</span>` : '<span class="ok small">Aligné avec l\'outil</span>'}</div>
+    <div class="kpis k3">${kpi(G.total, 'Montures', O.total)}${kpi(G.F, '<b class="sex-F">♀</b> Femelles', O.F)}${kpi(G.M, '<b class="sex-M">♂</b> Mâles', O.M)}</div>
+    ${kinds.length > 1 ? `<div class="kpis k4">${kinds.map(k => kpi(G.byKind[k], KL[k], O.byKind[k] || 0)).join('')}</div>` : ''}
+    <h3 class="sub">Par type · ${types.filter(x => x[1]).length}</h3>
+    <div class="cases mts">${types.map(caseT).join('')}</div>
+    ${cmp.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
+    <details class="det"><summary>Détail par tranche${nDiff ? `&nbsp;·&nbsp;<span class="warn">${nDiff} avec écart</span>` : ''}</summary>${t.slices.map(slice).join('')}</details>
+    <div class="row">${cmp.rows.length ? '<button class="primary" data-act="scanApply">Aligner l\'outil sur le jeu</button>' : ''}<button class="secondary small" data-act="scanAbort">Fermer</button></div></div>`;
 }
 // Filtres à régler : une ligne de résumé. Plusieurs cases d'un même filtre forment un groupe segmenté.
 // Ce qui change depuis la capture précédente est mis en avant (cartouche jaune, comme les libellés de l'outil de craft).
