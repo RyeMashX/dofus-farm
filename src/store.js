@@ -10,7 +10,7 @@ export function newState() {
     version: 1,
     nextId: 1,
     settings: {
-      species: 'muldo', breederLevel: 100, enclosCount: 3, horizon: 3, xpFuel: 'philtre', optiMarkup: 50, net: 'auto',
+      species: 'muldo', breederLevel: 100, enclosCount: 3, horizon: 3, xpFuel: 'philtre', optiMarkup: {}, net: {},
       prices: { nets: JSON.parse(JSON.stringify(NET_PRICES_DEFAULT)), extrait: 0, philtre: 0, potion: 0, elixir: 0 },
       optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: {}, volkorne: {} },
     },
@@ -258,6 +258,9 @@ export function migrate(s) {
   // niveau d'éleveur : déduit des enclos si absent ; les enclos suivent le niveau
   if (settings.breederLevel == null) settings.breederLevel = 100;
   settings.enclosCount = enclosFromLevel(settings.breederLevel);
+  // filet et pénibilité : par espèce et par génération (anciennes valeurs uniques abandonnées)
+  if (typeof settings.net !== 'object' || settings.net === null) settings.net = {};
+  if (typeof settings.optiMarkup !== 'object' || settings.optiMarkup === null) settings.optiMarkup = {};
   // les Optimakina dragodinde et volkorne n'ont pas les prix des muldos : on retire la copie par défaut
   const same = o => o && Object.keys(OPTI_PRICES_DEFAULT).every(g => o[g] === OPTI_PRICES_DEFAULT[g]);
   settings.optiPrices = { muldo: {}, dragodinde: {}, volkorne: {}, ...(settings.optiPrices || {}) };

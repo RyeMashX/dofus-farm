@@ -202,6 +202,8 @@ export const NET_PRICES_DEFAULT = {
   renf: { muldo: 23982, dragodinde: 20740, volkorne: 19723 },
   multiRenf: { muldo: 49176, dragodinde: 72870, volkorne: 44481 },
 };
+// Pénibilité par défaut de refaire une monture de génération g (%) : faible en bas, forte en haut de lignée
+export const MARKUP_DEFAULT = { 2: 10, 3: 20, 4: 30, 5: 50, 6: 70, 7: 100, 8: 130, 9: 160, 10: 200 };
 // Enclos débloqués aux niveaux d'éleveur 1, 40, 80, 120, 160 et 200
 export const ENCLOS_LEVELS = [1, 40, 80, 120, 160, 200];
 export const enclosFromLevel = L => ENCLOS_LEVELS.filter(x => L >= x).length || 1;

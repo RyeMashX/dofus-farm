@@ -259,8 +259,8 @@ test('niveau d\'éleveur : enclos et filets disponibles ; pénibilité dans la r
   assert.equal(enclosFromLevel(200), 6);
   const s = { breederLevel: 100, prices: {} };
   assert.deepEqual(netsFor(s, 'muldo').filter(n => n.ok).map(n => n.k), ['universel', 'multi']);
-  assert.equal(bestNet({ ...s, net: 'multi' }, 'muldo').perMount, 6581 / 2);
-  assert.equal(bestNet({ ...s, breederLevel: 200, net: 'multiRenf' }, 'muldo').mounts, 8);
+  assert.equal(bestNet({ ...s, net: { muldo: 'multi' } }, 'muldo').perMount, 6581 / 2);
+  assert.equal(bestNet({ ...s, breederLevel: 200, net: { muldo: 'multiRenf' } }, 'muldo').mounts, 8);
   // sans pénibilité, l'Optimakina ne vaut pas le coup ; avec +100 %, oui
   const base = { gen: 2, L1: 96, L2: 96, parentsValue: 10000, fert: 0 };
   const no = optiChoice({ ...base, price: 5000 }), yes = optiChoice({ ...base, price: 5000, markup: 100 });
