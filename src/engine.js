@@ -1,6 +1,6 @@
 // Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
 import {
-  TYPES, TYPES_BY_SP, BANDS, FERT_MAX, STEP_REF, XP_TIERS, FUELS, SIZES,
+  TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, STEP_REF, XP_TIERS, FUELS, SIZES,
   OPTI_BONUS, OPTI_PRICES_DEFAULT, pairId, CHILDREN_OF,
 } from './data.js';
 
@@ -177,7 +177,19 @@ export function lotProgress(enc, now, settings) {
     st, val, ser: [b.lo + d, b.hi + d], serTarget: target, serMoving: lot.step === 2 && moved < b.shift,
     stepFrac: Math.min(1, st.elapsed / st.st.dur),
     xpGauge: st.xp ? st.xp.gaugeNow : enc.xpGauge,
-    level: st.xp ? st.xp.levelNow : levelFromXp((lot.xp0 || 0) + (lot.xp || 0)),
+    lv: xpLevels(enc, st, settings),
+    shiftDone: moved, shift: b.shift, bandFrom: lot.band, bandTo: bandOf(target[0]),
+  };
+}
+// Niveaux du lot : au départ, maintenant, à la fin de l'étape (fenêtre de 12 h) et à la fécondation
+function xpLevels(enc, st, settings) {
+  const lot = enc.lot, base = (lot.xp0 || 0) + (lot.xp || 0);
+  const now = st.xp ? st.xp.now : 0, endStep = st.xp ? st.xp.ref : 0;
+  const later = lot.step < 3 ? stdSecond(settings) : 0;
+  return {
+    start: levelFromXp(lot.xp0 || 0), now: levelFromXp(base + now),
+    endStep: levelFromXp(base + endStep), final: levelFromXp(base + endStep + later),
+    xpStep: st.xp != null,
   };
 }
 const stdSecond = settings => xpDrain(FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap, STEP_REF).consumed;

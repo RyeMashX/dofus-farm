@@ -45,9 +45,14 @@ const ico = k => { const src = mountImg(k); return src ? `<img class="ico" alt="
 const tico = k => `<span class="tn">${ico(k)}${tname(k)}</span>`;
 const pct = p => `${Math.round(p * 100)} %`;
 const kamas = n => `${fmtInt(n)} kamas`;
+const GSVG = {
+  E: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.6 1 3.2 9.2h4.1L6.4 15l6.4-8.2H8.7z" fill="currentColor"/></svg>',
+  M: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3S3.2 6.9 3.2 10.2a4.8 4.8 0 0 0 9.6 0C12.8 6.9 8 1.3 8 1.3z" fill="currentColor"/></svg>',
+  A: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.2S1.6 10.1 1.6 5.7A3.5 3.5 0 0 1 8 3.8a3.5 3.5 0 0 1 6.4 1.9c0 4.4-6.4 8.5-6.4 8.5z" fill="currentColor"/></svg>',
+};
 const gChip = g => {
   const d = GAUGES[g], cls = g.startsWith('S') ? 'S' : g;
-  return `<span class="g ${cls}" title="${esc(d.label)}">${esc(d.icon)}</span>`;
+  return `<span class="g ${cls}" title="${esc(d.label)}">${GSVG[g] ?? esc(d.icon)}</span>`;
 };
 // Une jauge à activer : icône, nom, valeur à atteindre, puis les carburants à verser (image DofusDB et quantité)
 const SIZES_PTS = Object.fromEntries(SIZES);
@@ -77,6 +82,11 @@ function stepInstr(enc, fromStep, toStep, refillFrom) {
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
 const filterHint = band => `<span class="flt-s"><span class="muted">Sérénité</span><span class="fg" title="Filtre sérénité de l'étable"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
+const groupTiles = ids => {
+  const by = {};
+  for (const g of summarize(S, ids)) (by[g.type] ||= { type: g.type, gen: g.gen, F: 0, M: 0 })[g.sex] += g.n;
+  return `<div class="tiles">${Object.values(by).map(t => `<div class="tile" title="${tname(t.type)} · gen ${t.gen}">${ico(t.type)}<span class="lib">${tname(t.type)}</span><span class="spacer"></span>${t.F ? `<b class="sex-F">${t.F}<small>♀</small></b>` : ''}${t.M ? `<b class="sex-M">${t.M}<small>♂</small></b>` : ''}</div>`).join('')}</div>`;
+};
 const groupList = (ids) => `<ul class="plain">${summarize(S, ids).map(g => `<li>${g.n} × ${tico(g.type)} ${sexIcon(g.sex)} <span class="muted small">gen ${g.gen}</span></li>`).join('')}</ul>`;
 const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
@@ -150,7 +160,7 @@ function lotCard(l, c) {
   if (l.band == null) return `<div class="card dim"><h2>Enclos ${l.n} vide</h2><p class="note">Aucune monture utile à rendre féconde pour l'instant. Voir Capture.</p></div>`;
   const steps = lotSteps(l.band), e = S.enclos[l.n - 1];
   return `<div class="card"><div class="title"><h2>Enclos ${l.n} : former un lot</h2><span class="badge">${l.ids.length}/10</span></div>
-    <div class="row">${filterHint(l.band)}</div>${groupList(l.ids)}
+    <div class="row">${filterHint(l.band)}</div>${groupTiles(l.ids)}
     ${l.ids.length < 6 ? `<p class="note">Lot à moitié vide : le carburant coûte autant que pour 10 montures. Si tu peux attendre, capture d'abord d'autres montures de cette bande.</p>` : ''}
     ${l.needed < l.ids.length ? `<p class="note">Dont ${l.ids.length - l.needed} en complément : pas utiles tout de suite, mais rendues fécondes sans surcoût.</p>` : ''}
     ${stepInstr({ ...e, lot: null }, 0, { ...steps[0], band: l.band }, e.xpGauge)}
@@ -208,22 +218,32 @@ function lotView(e, c) {
     const v = pr.val[g], full = v >= 20000;
     return `<div class="bl">${gChip(g)}<span class="bl-n">${esc(GAUGES[g].label)}</span><div class="bl-b"><i style="width:${pctW(v, 20000)};background:${GAUGES[g].color}"></i></div><span class="bl-v${full ? ' ok' : ''}">${full ? '✓' : fmtInt(v)}</span></div>`;
   };
-  // Sérénité : axe -5 000 à 5 000, plages des jauges sous l'axe, intervalle du lot (et cible pendant le déplacement)
-  const X = v => pctW(v + 5000, 10000);
-  const zone = (g, lo, hi) => `<i class="sz" style="left:${X(lo)};width:${pctW(hi - lo, 10000)};background:${GAUGES[g].color}" title="${esc(GAUGES[g].label)} : ${lo} à ${hi}"></i>`;
-  const [slo, shi] = pr.ser, [tlo, thi] = pr.serTarget;
-  const serene = `<div class="bl"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span>
-    <div class="sx"><div class="sx-t">${pr.serMoving ? `<i class="sx-tg" style="left:${X(tlo)};width:${pctW(thi - tlo, 10000)}" title="Cible : ${tlo} à ${thi}"></i>` : ''}<i class="sx-cur" style="left:${X(slo)};width:${pctW(shi - slo, 10000)}"></i><i class="sx-0"></i></div>
-      <div class="sx-z">${zone('E', -5000, -1)}</div><div class="sx-z">${zone('M', -2000, 2000)}</div><div class="sx-z">${zone('A', 0, 5000)}</div></div>
-    <span class="bl-v">${fmtInt(slo)}<br>${fmtInt(shi)}</span></div>`;
-  // Jauge XP de l'enclos, avec les paliers de débit
-  const xpb = `<div class="bl">${gChip('XP')}<span class="bl-n">XP enclos</span><div class="bl-b xp"><i style="width:${pctW(pr.xpGauge, 200000)};background:${GAUGES.XP.color}"></i>${[80000, 140000, 180000].map(t => `<b style="left:${X(t / 20 - 5000)}"></b>`).join('')}</div><span class="bl-v">${fmtInt(Math.round(pr.xpGauge / 1000))} k</span></div>`;
+  // Sérénité : axe -5 000 à 5 000. Trois couloirs teintés = plages de l'Endurance, de la Maturité et de l'Amour.
+  // Pendant la transition : position de départ en fantôme, cible en pointillés, lot en plein.
+  const X = v => pctW(v + 5000, 10000), W = (lo, hi) => pctW(hi - lo, 10000);
+  const B = i => 'B' + (i + 1);
+  const b0 = BANDS[pr.bandFrom], [slo, shi] = pr.ser, [tlo, thi] = pr.serTarget;
+  const moving = st.step === 2, arrived = st.step === 3 || (moving && pr.shiftDone >= pr.shift);
+  const lane = (g, lo, hi, row) => `<i class="sl-z" style="left:${X(lo)};width:${W(lo, hi)};top:${row * 33.3}%;background:${GAUGES[g].color}"><span>${GSVG[g]}</span></i>`;
+  const serHead = moving && !arrived ? `<b>${B(pr.bandFrom)} → ${B(pr.bandTo)}</b><span class="muted">${fmtInt(pr.shiftDone)} / ${fmtInt(pr.shift)}</span>`
+    : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>`;
+  const serene = `<div class="blk"><div class="blk-h"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span><span class="spacer"></span>${serHead}</div>
+    <div class="sl-ax">${lane('E', -5000, -1, 0)}${lane('M', -2000, 2000, 1)}${lane('A', 0, 5000, 2)}
+      ${moving ? `<i class="sl-from" style="left:${X(b0.lo)};width:${W(b0.lo, b0.hi)}"></i><i class="sl-to" style="left:${X(tlo)};width:${W(tlo, thi)}"></i>` : ''}
+      <i class="sl-cur" style="left:${X(slo)};width:${W(slo, shi)}"></i></div>
+    <div class="sl-tk">${[-5000, -2000, 0, 2000, 5000].map(v => `<span style="left:${X(v)}">${v === 0 ? 0 : (v / 1000) + ' k'}</span>`).join('')}</div></div>`;
+  // XP : niveau actuel, fin d'étape et fécondation sur une même barre ; jauge de l'enclos en dessous
+  const L = pr.lv, span = Math.max(1, L.final - L.start), P = v => pctW(v - L.start, span);
+  const xpb = `<div class="blk"><div class="blk-h">${gChip('XP')}<span class="bl-n">Niveau</span><span class="spacer"></span>
+      <span class="lv"><span class="muted">actuel</span> <b>${L.now}</b></span>${L.xpStep && L.endStep > L.now ? `<span class="lv"><span class="muted">fin d'étape</span> <b>${L.endStep}</b></span>` : ''}<span class="lv"><span class="muted">fécondation</span> <b class="lv-f">${L.final}</b></span></div>
+    <div class="lvb"><i class="lvb-e" style="width:${P(L.endStep)}"></i><i class="lvb-n" style="width:${P(L.now)}"></i></div>
+    <div class="lvt"><span>${L.start}</span><span>${L.final}</span></div>
+    <div class="bl-g"><span class="muted small">Jauge XP de l'enclos</span><div class="bl-b xp"><i style="width:${pctW(pr.xpGauge, 200000)};background:${GAUGES.XP.color}"></i>${[80000, 140000, 180000].map(t => `<b style="left:${pctW(t, 200000)}"></b>`).join('')}</div><span class="bl-v">${fmtInt(Math.round(pr.xpGauge / 1000))} k</span></div></div>`;
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
     <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span>${st.fertDone ? `<b class="ok">Prête</b>&nbsp;depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b>&nbsp;<span class="muted">(${fmtDur(st.remaining)})</span>`}</div>
     ${frise}
-    <div class="bars">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}
-      <div class="bl-foot muted small">Monture la plus lente du lot · niveau ≈ ${pr.level}</div></div>
-    ${groupList(e.lot.ids)}
+    <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
+    ${groupTiles(e.lot.ids)}
     <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
     ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
 }
