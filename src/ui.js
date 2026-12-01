@@ -17,6 +17,21 @@ let root = document;
 const $ = sel => root.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Confirmation visible : bandeau vert en bas (avec Annuler) et clics bloqués un court instant,
+// pour qu'un second clic ne lance pas l'action suivante qui vient de prendre la place du bouton.
+let toastTimer = null, lockUntil = 0;
+function done(msg, undoable = true) {
+  lockUntil = Date.now() + 1200;
+  const doc = root === document ? document : root;
+  doc.querySelector('.toast')?.remove();
+  const el = doc.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<span class="tk">✓</span><span>${esc(msg)}</span>${undoable ? '<button class="link small" data-act="toastUndo">Annuler</button>' : ''}`;
+  doc.body.appendChild(el);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, 3500);
+}
+
 function run(type, payload, at) {
   undoStack.push(S); if (undoStack.length > 40) undoStack.shift();
   S = act(S, type, payload, at ?? Date.now());
@@ -580,7 +595,9 @@ function atFrom(id) {
 function onClick(ev) {
   const t = ev.target.closest('[data-act], #tabs button, #settings-btn, #undo');
   if (!t) return;
-  if (t.closest('#tabs') && t.dataset.view) { ui.view = t.dataset.view; ui.open = null; render(); return; }
+  if (t.dataset.act === 'toastUndo') { if (undoStack.length) { S = undoStack.pop(); save(S); render(); } t.closest('.toast')?.remove(); return; }
+  if (Date.now() < lockUntil && t.dataset.act) return;
+  if (t.closest('#tabs') && t.dataset.view) { lockUntil = 0; ui.view = t.dataset.view; ui.open = null; render(); return; }
   if (t.id === 'settings-btn') { ui.view = ui.view === 'settings' ? 'taches' : 'settings'; render(); return; }
   if (t.id === 'undo') { if (undoStack.length) { S = undoStack.pop(); save(S); render(); } return; }
   const a = t.dataset.act, n = +t.dataset.n;
@@ -591,14 +608,15 @@ function onClick(ev) {
     case 'advance': {
       const lvl = +($('#lvl' + n)?.value || 0) || undefined;
       run('advance', { n, at: atFrom('#at' + n), level: lvl }, atFrom('#at' + n));
+      done(`Enclos ${n} : étape validée`);
       break;
     }
     case 'startLot': {
       const l = c().lots.find(x => x.n === n);
-      if (l && l.band != null) run('startLot', { n, band: l.band, ids: l.ids });
+      if (l && l.band != null) { run('startLot', { n, band: l.band, ids: l.ids }); done(`Enclos ${n} : lot en place (${l.ids.length} montures)`); }
       break;
     }
-    case 'cancelLot': if (confirm(`Annuler le lot de l'enclos ${n} ? Les montures retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) run('cancelLot', { n }); break;
+    case 'cancelLot': if (confirm(`Annuler le lot de l'enclos ${n} ? Les montures retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) { run('cancelLot', { n }); done(`Enclos ${n} : lot annulé`); } break;
     case 'fixLot': {
       const step = +$('#fstep').value; const v = $('#fstart').value;
       const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0);
@@ -619,6 +637,7 @@ function onClick(ev) {
       if (babies.some(b => b.band == null) && !confirm('Sérénité du bébé non renseignée : il ne pourra pas être placé dans un lot tant qu\'elle manque. Continuer ?')) return;
       ui.open = null; ui.freeA = ui.freeB = null;
       run('mate', { aId: +f.dataset.a, bId: +f.dataset.b, babies, opti: f.querySelector('#bopti').checked, target: f.dataset.target || null });
+      done('Accouplement enregistré');
       break;
     }
     case 'freePick': ui.freeA = $('#fa').value; ui.freeB = $('#fb').value; render(); break;
@@ -665,7 +684,7 @@ function onClick(ev) {
       const sc = ui.scan;
       const steps = sc.steps.filter(s => sc.results[s.id]);
       undoStack.push(S); S = applyScan(S, steps, sc.results); save(S);
-      ui.scan = null; render(); break;
+      ui.scan = null; render(); done('Outil aligné sur le jeu'); break;
     }
     case 'saveCaptures': {
       const sp = S.settings.species; let total = 0;
@@ -677,7 +696,7 @@ function onClick(ev) {
         S = act(S, 'capture', { type: typeKey(sp, [col]), sex, band: +band, n: +i.value });
         total += +i.value;
       }
-      save(S); render(); $('#capmsg').textContent = `${total} captures enregistrées.`;
+      save(S); render(); $('#capmsg').textContent = `${total} captures enregistrées.`; done(`${total} captures enregistrées`);
       break;
     }
     case 'addMount': {
@@ -700,7 +719,7 @@ function onClick(ev) {
       const sp = $('#s-species').value;
       run('settings', { species: sp, enclosCount: +$('#s-enclos').value, horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, prices: Object.fromEntries([...root.querySelectorAll('[data-price]')].map(i => [i.dataset.price, Math.max(0, +i.value || 0)])) });
       for (const i of root.querySelectorAll('[data-opti]')) if (i.value !== '') S = act(S, 'optiPrice', { sp: S.settings.species, gen: +i.dataset.opti, price: +i.value });
-      save(S); render(); break;
+      save(S); render(); done('Réglages enregistrés', false); break;
     }
     case 'export': {
       const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
