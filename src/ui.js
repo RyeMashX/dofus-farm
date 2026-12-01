@@ -258,7 +258,7 @@ function lotView(e, c) {
       ${frise}
       <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
       ${ui.open === 'mm' + e.n ? lotEdit(e) : groupTiles(e.lot.ids)}
-      <div class="row"><button class="small secondary" data-act="toggle" data-k="mm${e.n}">${ui.open === 'mm' + e.n ? 'Terminer' : 'Ajouter / retirer'}</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Tout retirer</button></div></div></div>`;
+      <div class="row"><button class="small secondary" data-act="toggle" data-k="mm${e.n}">${ui.open === 'mm' + e.n ? 'Terminer' : 'Ajouter / retirer'}</button><span class="spacer"></span>${ui.open === 'mm' + e.n ? `<button class="small danger" data-act="cancelLot" data-n="${e.n}">Tout retirer</button>` : ''}</div></div></div>`;
 }
 // Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
