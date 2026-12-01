@@ -253,7 +253,7 @@ function filterCard(step, prev, idx, total) {
   const tabs = `<div class="flt-tabs${chg(step.tab + step.enclos, prev && prev.tab + prev.enclos)}"><span class="${step.tab === 'etable' ? 'on' : ''}">ETABLE</span><span class="${step.tab === 'enclos' ? 'on' : ''}">ENCLOS${step.tab === 'enclos' ? ' · enclos ' + step.enclos : ''}</span></div>`;
   const fert = `<div class="flt-s${chg(step.fert, prev?.fert)}"><span class="h">Fertilité</span>${ck(step.fert.includes('fertile'), 'Fertile')}${ck(step.fert.includes('nonFeconde'), 'Non féconde')}${step.fert.includes('feconde') ? ck(true, 'Féconde') : ''}${step.fert.includes('sterile') ? ck(true, 'Stérile') : ''}</div>`;
   const sex = `<div class="flt-s${chg(step.sex, prev?.sex)}"><span class="h">Sexe</span>${ck(step.sex === 'F', '<b class="sex-F">♀</b> femelle')}${ck(step.sex === 'M', '<b class="sex-M">♂</b> mâle')}</div>`;
-  const ser = `<div class="flt-s${chg([b.lo, b.hi], pb && [pb.lo, pb.hi])}"><span class="h">Sérénité</span>de <span class="box">${b.lo}</span> à <span class="box">${b.hi}</span></div>`;
+  const ser = `<div class="flt-s${chg([b.lo, b.hi], pb && [pb.lo, pb.hi])}"><span class="h">Sérénité</span><span class="ck on">de <b>${b.lo}</b> à <b>${b.hi}</b></span><span class="muted small">à taper dans le jeu</span></div>`;
   const fold = step.kind === 'enclos' ? 'Niveaux, Type, Génération, Capacités' : 'Niveaux, Type, Génération, Statistiques, Capacités';
   return `<div class="flt"><div class="flt-top"><b>Capture ${idx + 1}/${total}</b><span class="muted small">${prev ? 'entouré : ce qui change' : 'règle ces filtres'}</span></div>${tabs}${fert}${sex}${ser}
     <div class="flt-s flt-fold"><span class="h">Replier</span><span class="muted small">${fold}</span></div>
@@ -297,7 +297,7 @@ function scanStep(sc, cur) {
     ${state === 'wait' && pend.length && !sc.edit ? '<p class="warn small">Fais défiler le panneau dans le jeu et clique sur Scanner : chaque capture complète la précédente.</p>' : ''}
     ${chk.warns.filter(w => !/illisibles/.test(w)).map(e => `<p class="muted small">${esc(e)}</p>`).join('')}
     <div class="row">${buttons}</div>
-    ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px"></details>` : ''}
+    ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px">${sc.raw ? `<pre class="brut" id="raw">${esc(sc.raw)}</pre>` : ''}</details>` : ''}
   </div>` + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
 }
 // Mode modifier : une ligne par type, cartouche à gauche, quantité à droite (comme l'outil de craft)
@@ -319,8 +319,10 @@ async function scanImage(canvas) {
   try {
     const pre = cap.preprocess(canvas);
     sc.preview = pre.toDataURL('image/png');
-    const text = await cap.ocr(pre);
-    (sc.pending[cur.id] ||= []).push(parsePanel(text));
+    const data = await cap.ocr(pre);
+    const lines = cap.readLines(canvas, data, pre.scale);
+    sc.raw = lines.length ? lines.map(l => `${l.yellow > 0.25 ? '■' : '□'} ${l.text}`).join('\n') : data.text;
+    (sc.pending[cur.id] ||= []).push(parsePanel(lines.length ? lines : data.text, { tab: lines.tab ?? null }));
   } catch (e) { sc.error = 'Lecture impossible : ' + e.message; }
   sc.busy = false; render();
 }

@@ -162,3 +162,42 @@ test('titres de section suivis de l\'icône d\'un filtre actif ; capture sans Co
   const r3 = checkStep(step, mergeParsed([p, parsePanel(ETABLE_BAS), parsePanel(SCAN_CHARLES.replace('-4001', '-2001'))]));
   assert.equal(r3.state, 'bad');
 });
+
+// Lecture réelle dans le navigateur d'une capture de Charles, panneau défilé à mi-hauteur.
+// ■ = ligne en jaune dans le jeu (case cochée, titre de filtre actif, onglet actif).
+const NAVIGATEUR = `■ ETABLE     ENCLOS
+□ (Q Génération 1          2
+■ FERTILITÉ         DRE
+■ [R Fertile         2
+■  [A Non féconde      2
+□   (G Non sénile         2
+■ SEXE            ou
+■ [M ® Monture femelle 2
+□ (D d Monture mâle   )
+■  SÉRÉNITÉ        O0
+□  de  [-5000]  à  |-4001|
+□ @ e @
+□ STATISTIQUES          —
+□ (Q Besoin d'amour       2
+□ (] Sérénité moyenne     0
+□ COULEURS             —`.split('\n').map(l => ({ text: l.slice(2), yellow: l[0] === '■' ? 0.6 : 0.02 }));
+
+test('lecture navigateur : titres bruités, sérénité entre cadres, cases cochées et onglet repérés au jaune', () => {
+  const p = parsePanel(NAVIGATEUR, { tab: 'etable' });
+  assert.deepEqual(p.serenity, { lo: -5000, hi: -4001 });
+  assert.deepEqual(p.sexe, { F: 2, M: 0 });
+  assert.equal(p.fertilite.nonFeconde, 2);
+  assert.deepEqual(p.checked.fertilite, { fertile: true, nonFeconde: true, nonSenile: false });
+  assert.deepEqual(p.checked.sexe, { F: true, M: false });
+  assert.equal(p.statistiques.serMoy, 0, 'une ligne « Sérénité moyenne » ne doit pas être prise pour un titre');
+  const step = scanPlan(newState(), 'reserve')[0];
+  const r = checkStep(step, p);
+  assert.equal(r.state, 'wait');
+  assert.deepEqual(r.items.map(i => [i.k, i.s]), [['Onglet', 'ok'], ['Sérénité', 'ok'], ['Sexe', 'ok'], ['Fertilité', 'ok'], ['Montures', 'wait']]);
+  // Mauvais onglet, mâle coché à la place de femelle : refusé
+  const bad = parsePanel(NAVIGATEUR.map(l => l.text.includes('Monture') ? { ...l, yellow: l.text.includes('mâle') ? 0.6 : 0 } : l), { tab: 'enclos' });
+  const rb = checkStep(step, bad);
+  assert.equal(rb.state, 'bad');
+  assert.ok(rb.errors.some(e => /Onglet ENCLOS/.test(e)));
+  assert.ok(rb.errors.some(e => /Monture femelle.*n'est pas cochée/.test(e)));
+});

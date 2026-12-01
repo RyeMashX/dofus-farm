@@ -62,6 +62,7 @@ export function preprocess(src) {
   const k = hi > lo ? 255 / (hi - lo) : 1;
   for (let i = 0; i < d.length; i += 4) { const v = (d[i] - lo) * k; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
   g.putImageData(img, 0, 0);
+  c.scale = f;
   return c;
 }
 
@@ -82,6 +83,42 @@ export async function ocr(canvas) {
     })();
     await workerLoading;
   }
-  const { data } = await worker.recognize(canvas);
-  return data.text;
+  const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+  return data;
+}
+
+// Part de jaune (cases cochées, onglet actif : texte jaune dans le jeu) dans un rectangle de l'image d'origine
+function yellowRatio(src, x0, y0, x1, y1) {
+  const x = Math.max(0, Math.floor(x0)), y = Math.max(0, Math.floor(y0));
+  const w = Math.min(src.width - x, Math.ceil(x1 - x0)), h = Math.min(src.height - y, Math.ceil(y1 - y0));
+  if (w <= 0 || h <= 0) return 0;
+  const d = src.getContext('2d').getImageData(x, y, w, h).data;
+  let ink = 0, yel = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    if (Math.max(r, g, b) < 120) continue;          // fond sombre
+    ink++;
+    if (r > 170 && g > 160 && b < 140 && r - b > 70) yel++;
+  }
+  return ink ? yel / ink : 0;
+}
+// Lignes OCR avec leur part de jaune, et onglet actif (ETABLE ou ENCLOS) d'après la couleur des deux mots
+export function readLines(src, data, scale) {
+  const lines = [];
+  for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+    const bb = l.bbox;
+    lines.push({ text: l.text.replace(/\n$/, ''), yellow: yellowRatio(src, bb.x0 / scale, bb.y0 / scale, bb.x1 / scale, bb.y1 / scale), y: bb.y0 });
+    let et = null, en = null;
+    for (const w of l.words || []) {
+      if (/ETABLE|ÉTABLE/i.test(w.text)) et = w.bbox;
+      if (/ENCLOS/i.test(w.text)) en = w.bbox;
+    }
+    if (et && en) {
+      const ye = yellowRatio(src, et.x0 / scale, et.y0 / scale, et.x1 / scale, et.y1 / scale);
+      const yn = yellowRatio(src, en.x0 / scale, en.y0 / scale, en.x1 / scale, en.y1 / scale);
+      if (Math.abs(ye - yn) > 0.15) lines.tab = ye > yn ? 'etable' : 'enclos';
+    }
+  }
+  lines.sort((a, b) => a.y - b.y);
+  return lines;
 }

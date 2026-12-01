@@ -47,7 +47,7 @@ function trailingCount(tokens) {
   if (!last) return null;
   if (!/^[\(\[{]?[0-9oOQ]*[\)\]}]?[:.,]?$/.test(last)) return null;
   const clean = last.replace(/[()\[\]{}:.,]/g, '');
-  if (clean === '' && !/[\(\[]/.test(last)) return null;
+  if (clean === '' && !/[\(\[]/.test(last) && !(last === ')' && tokens.length > 2)) return null;
   if (/^[oOQ]+$/.test(clean) && tokens.length < 2) return null;
   return clean === '' ? 0 : parseInt(clean.replace(/[oOQ]/g, '0'), 10);
 }
@@ -65,21 +65,33 @@ function bestMatch(label, cands) {
 }
 
 // Lit le texte OCR du panneau de filtres
-export function parsePanel(text) {
-  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [] };
+// `text` : texte OCR, ou liste de lignes { text, yellow } (yellow : part de jaune, couleur d'une case cochée ou d'un onglet actif)
+export function parsePanel(text, extra = {}) {
+  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [], checked: {}, tab: extra.tab ?? null };
   let section = null, pending = '';
-  const ranges = [];
-  for (const raw of String(text).split('\n')) {
+  const ranges = [], serNums = [];
+  const src = Array.isArray(text) ? text : String(text).split('\n').map(t => ({ text: t, yellow: null }));
+  for (const L of src) {
+    const raw = L.text;
     const line = raw.trim();
     if (!line) continue;
     const n = norm(line);
+    if (n.includes('etable') && n.includes('enclos')) continue;
     // Titre de section : un seul mot de 3 lettres ou plus. Ce qui l'accompagne (icône ⟲ d'un filtre actif, « — ») est du bruit.
+    // Titre : premier mot = nom de section, écrit en MAJUSCULES (ou seul sur la ligne). Le reste est l'icône ⟲ ou « — ».
     const words = n.split(' ').filter(w => /[a-z]{3,}/.test(w));
-    const head = words.length === 1 ? SECTIONS.find(s => sim(words[0], s) >= 0.85) : null;
+    const firstRaw = (line.match(/[A-Za-zÀ-ÿ]{3,}/) || [''])[0];
+    const upper = firstRaw.length >= 3 && firstRaw === firstRaw.toUpperCase();
+    const head = words.length && (words.length === 1 || upper) ? SECTIONS.find(s => sim(words[0], s) >= 0.85) : null;
     if (head) { section = head; pending = ''; if (!out.seen.includes(head)) out.seen.push(head); continue; }
     const rg = line.replace(/[—–]/g, '-').match(/de\s*(-?\s?\d{1,5})\s*[àa]\s*(-?\s?\d{1,5})/i);
     if (rg) ranges.push({ section, lo: parseInt(rg[1].replace(/\s/g, ''), 10), hi: parseInt(rg[2].replace(/\s/g, ''), 10) });
-    if (section === 'serenite' || section === 'niveaux') continue;
+    if (section === 'serenite') {
+      // Champs « de … à … » : on garde les nombres, quels que soient les cadres lus autour ([ ], |)
+      for (const m of line.replace(/[—–_~]/g, '-').matchAll(/(-?)\s?(\d{3,5})/g)) serNums.push(parseInt(m[1] + m[2], 10));
+      continue;
+    }
+    if (section === 'niveaux') continue;
     if (!ITEMS[section]) continue;
     const toks = line.split(/\s+/);
     const count = trailingCount(toks);
@@ -89,11 +101,11 @@ export function parsePanel(text) {
     let m = bestMatch(label, ITEMS[section]);
     if (pending) { const m2 = bestMatch(pending + ' ' + label, ITEMS[section]); if (m2 && (!m || m2.s > m.s)) m = m2; }
     pending = '';
-    if (m) out[section][m.v] = count;
+    if (m) { out[section][m.v] = count; if (L.yellow != null) (out.checked[section] ||= {})[m.v] = L.yellow > 0.25; }
     else out.unread.push(line);
   }
   // Sérénité : la plage lue sous le titre SÉRÉNITÉ ; à défaut, une plage hors des niveaux (valeurs au-delà de 200)
-  const r = ranges.find(x => x.section === 'serenite') || ranges.find(x => x.section !== 'niveaux' && (Math.abs(x.lo) > 200 || Math.abs(x.hi) > 200));
+  const r = (serNums.length >= 2 ? { lo: serNums[0], hi: serNums[1] } : null) || ranges.find(x => x.section === 'serenite') || ranges.find(x => x.section !== 'niveaux' && (Math.abs(x.lo) > 200 || Math.abs(x.hi) > 200));
   if (r) out.serenity = { lo: r.lo, hi: r.hi };
   return out;
 }
@@ -131,6 +143,13 @@ export function stepInstructions(step) {
 export function checkStep(step, p) {
   const errors = [], warns = [];
   const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
+  if (p.tab && p.tab !== step.tab) errors.push(`Onglet ${p.tab === 'enclos' ? 'ENCLOS' : 'ETABLE'} sélectionné : il faut l'onglet ${step.tab === 'enclos' ? 'ENCLOS' : 'ETABLE'}.`);
+  const ckF = p.checked.fertilite || {}, ckS = p.checked.sexe || {};
+  const wantF = new Set(step.fert);
+  for (const [k, on] of Object.entries(ckF)) if (['fertile', 'nonFeconde', 'feconde', 'sterile'].includes(k) && on !== wantF.has(k))
+    errors.push(`Fertilité : « ${{ fertile: 'Fertile', nonFeconde: 'Non féconde', feconde: 'Féconde', sterile: 'Stérile' }[k]} » ${on ? 'est cochée et ne devrait pas l\'être' : 'n\'est pas cochée'}.`);
+  if (step.sex) for (const [k, on] of Object.entries(ckS)) if (on !== (k === step.sex)) errors.push(`Sexe : « ${k === 'F' ? 'Monture femelle' : 'Monture mâle'} » ${on ? 'est cochée et ne devrait pas l\'être' : 'n\'est pas cochée'}.`);
+  if (!step.sex && step.kind !== 'enclos') for (const [k, on] of Object.entries(ckS)) if (on) errors.push('Sexe : aucune case ne doit être cochée.');
   if (!p.seen.includes('couleurs')) errors.push('Section Couleurs absente de la capture : replie les sections inutiles ou fais défiler le panneau, puis Scanner à nouveau (les lectures se cumulent).');
   if (!p.serenity) (step.band != null ? errors : warns).push('Champs de sérénité illisibles : ils doivent être sur la capture.');
   else if (Math.abs(p.serenity.lo) !== Math.abs(b.lo) || Math.abs(p.serenity.hi) !== Math.abs(b.hi))
@@ -145,30 +164,34 @@ export function checkStep(step, p) {
   if (!step.fert.length && step.kind !== 'enclos' && (F == null && M == null)) warns.push('Section Sexe illisible.');
   const colorTotal = Object.values(p.couleurs).reduce((s, v) => s + v, 0);
   const sexTotal = (step.sex ? p.sexe[step.sex] : (F ?? 0) + (M ?? 0)) ?? null;
-  if (sexTotal != null && (F != null || M != null) && colorTotal !== sexTotal)
+  if (sexTotal != null && (F != null || M != null) && colorTotal !== sexTotal && p.seen.includes('couleurs'))
     errors.push(`Total des couleurs (${colorTotal}) différent du total de la section Sexe (${sexTotal}) : une ligne a été mal lue ou la liste des couleurs dépasse la capture (fais défiler et ajoute une capture).`);
   if (p.unread.length) warns.push('Lignes non reconnues : ' + p.unread.slice(0, 4).join(' | '));
   // Liste de contrôle progressive : « attente » tant que la partie du panneau n'a pas encore été capturée
   const items = [];
   const st = (bad, wait) => bad ? 'bad' : wait ? 'wait' : 'ok';
   const serBad = p.serenity && (Math.abs(p.serenity.lo) !== Math.abs(b.lo) || Math.abs(p.serenity.hi) !== Math.abs(b.hi));
+  if (p.tab) items.push({ k: 'Onglet', s: st(p.tab !== step.tab, false), t: p.tab === 'enclos' ? 'ENCLOS' : 'ETABLE' });
   items.push({ k: 'Sérénité', s: st(serBad, !p.serenity), t: p.serenity ? `de ${p.serenity.lo} à ${p.serenity.hi}` : 'pas encore lue' });
   if (step.sex) {
     const sel = p.sexe[step.sex], other = p.sexe[step.sex === 'F' ? 'M' : 'F'];
     // Le total de la tranche (section Fertilité) remplace la ligne de l'autre sexe quand elle est illisible
     const sliceTotal = Math.max(...Object.values(p.fertilite).filter(v => typeof v === 'number'), -1);
     const viaTotal = sel != null && sliceTotal >= 0 && sel === sliceTotal;
-    const sexBad = other > 0 || (sel != null && sliceTotal >= 0 && sel < sliceTotal && other == null);
+    const ck = p.checked.sexe || {};
+    const sexBad = other > 0 || (sel != null && sliceTotal >= 0 && sel < sliceTotal && other == null) || errors.some(e => e.startsWith('Sexe'));
     const wait = sel == null || (other == null && !viaTotal && !sexBad);
     items.push({ k: 'Sexe', s: st(sexBad, wait), t: sel == null && other == null ? 'pas encore lu' : `${F ?? '?'} ♀ · ${M ?? '?'} ♂${other == null && viaTotal ? ' (vérifié par le total)' : ''}` });
   }
   if (step.fert.length) {
-    const fBad = errors.some(e => e.startsWith('Le filtre Fertilité'));
+    const fBad = errors.some(e => e.startsWith('Le filtre Fertilité') || e.startsWith('Fertilité'));
     items.push({ k: 'Fertilité', s: st(fBad, !p.seen.includes('fertilite')), t: p.seen.includes('fertilite') ? (fBad ? 'mauvaise case' : 'ok') : 'pas encore lue (facultatif)' , optional: true });
   }
   const colSeen = p.seen.includes('couleurs');
-  const totBad = colSeen && sexTotal != null && colorTotal !== sexTotal;
-  items.push({ k: 'Montures', s: st(totBad, !colSeen), t: !colSeen ? 'fais défiler jusqu\'à Couleurs puis Scanner' : `${colorTotal} lue${colorTotal > 1 ? 's' : ''}${sexTotal != null ? ` sur ${sexTotal} attendue${sexTotal > 1 ? 's' : ''}` : ''}${totBad && colorTotal < sexTotal ? ' : fais défiler et Scanner pour la suite de la liste' : ''}` });
+  // Moins de montures que le total : liste coupée, on attend la suite ; plus que le total : erreur de lecture
+  const totBad = colSeen && sexTotal != null && colorTotal > sexTotal;
+  const totWait = colSeen && sexTotal != null && colorTotal < sexTotal;
+  items.push({ k: 'Montures', s: st(totBad, !colSeen || totWait), t: !colSeen ? 'fais défiler jusqu\'à Couleurs puis Scanner' : `${colorTotal} lue${colorTotal > 1 ? 's' : ''}${sexTotal != null ? ` sur ${sexTotal} attendue${sexTotal > 1 ? 's' : ''}` : ''}${totBad && colorTotal < sexTotal ? ' : fais défiler et Scanner pour la suite de la liste' : ''}` });
   if (p.conflict) items.push({ k: 'Captures', s: 'bad', t: p.conflict });
   const blocking = items.filter(i => !i.optional);
   const state = blocking.some(i => i.s === 'bad') ? 'bad' : blocking.some(i => i.s === 'wait') ? 'wait' : 'ok';
@@ -177,8 +200,10 @@ export function checkStep(step, p) {
 
 // Fusionne plusieurs captures d'une même étape (liste de couleurs trop longue pour un écran)
 export function mergeParsed(list) {
-  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [] };
+  const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [], checked: {}, tab: null };
   for (const p of list) {
+    out.tab ||= p.tab;
+    for (const [sec, v] of Object.entries(p.checked || {})) Object.assign(out.checked[sec] ||= {}, v);
     for (const s of p.seen || []) if (!out.seen.includes(s)) out.seen.push(s);
     for (const [sx, v] of Object.entries(p.sexe)) if (out.sexe[sx] != null && out.sexe[sx] !== v) out.conflict = 'Le nombre de montures par sexe diffère d\'une capture à l\'autre : les filtres ont changé en cours d\'étape. Refais l\'étape.';
     for (const k of ['type', 'generation', 'fertilite', 'sexe', 'statistiques', 'couleurs']) Object.assign(out[k], p[k]);
