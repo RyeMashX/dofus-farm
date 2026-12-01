@@ -383,7 +383,9 @@ function etableEdit() {
   const seg = (id, opts, sel) => `<span class="fg seg-in" data-seg="${id}">${opts.map(([v, l]) => `<button type="button" class="${v === sel ? 'on' : ''}" data-act="segPick" data-seg="${id}" data-v="${v}">${l}</button>`).join('')}</span>`;
   const f = ui.newM ||= { sex: 'M', state: 'fertile' };
   const create = `<div class="form"><div class="sec-h" style="margin:0 0 6px">Créer des montures</div>
-    <div class="row small"><select id="amt">${typeOptions(sp, 10, f.type)}</select>${seg('sex', [['M', '<b class="sex-M">♂</b>'], ['F', '<b class="sex-F">♀</b>']], f.sex)}${seg('state', [['fertile', 'fertile'], ['feconde', 'féconde'], ['sterile', 'stérile']], f.state)}</div>
+    <div class="row small"><select id="amg" title="Génération"><option value="">toutes gen</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<option value="${g}" ${f.gen === g ? 'selected' : ''}>gen ${g}</option>`).join('')}</select>
+      <select id="amt" title="Type">${TYPES_BY_SP[sp].filter(t => !f.gen || t.gen === f.gen).map(t => `<option value="${t.key}" ${f.type === t.key ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+    <div class="row small">${seg('sex', [['M', '<b class="sex-M">♂</b>'], ['F', '<b class="sex-F">♀</b>']], f.sex)}${seg('state', [['fertile', 'fertile'], ['feconde', 'féconde'], ['sterile', 'stérile']], f.state)}</div>
     <div class="row small"><select id="amb">${bandOptions(f.band ?? null)}</select><label>niv <input class="num tiny" type="number" id="aml" value="${f.level || 1}" min="1" max="200"></label><label>quantité <input class="num tiny" type="number" id="amn" value="1" min="1" max="50"></label><button class="small primary" data-act="addMount">Créer</button></div>
     <p class="note">Pour une correction. Les nouvelles captures se saisissent plutôt par le scan ou dans Capture.</p></div>`;
   return `<div class="et-edit">${ST.map(sec).join('') || '<p class="note">Étable vide.</p>'}${create}</div>`;
@@ -867,6 +869,9 @@ function onClick(ev) {
 }
 function onChange(ev) {
   if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
+  // Création de montures : la génération filtre les types, le type choisi fixe la génération
+  if (ev.target.id === 'amg') { const f = (ui.newM ||= { sex: 'M', state: 'fertile' }); f.gen = ev.target.value ? +ev.target.value : null; if (f.type && f.gen && TYPES[f.type].gen !== f.gen) f.type = null; render(); }
+  if (ev.target.id === 'amt') { const f = (ui.newM ||= { sex: 'M', state: 'fertile' }); f.type = ev.target.value; f.gen = TYPES[f.type].gen; render(); }
   if (ev.target.id === 'ed-add' && ev.target.value && ui.scan) {
     const sc = ui.scan, id = sc.steps[sc.idx].id, vals = {};
     for (const i of root.querySelectorAll('[data-ed]')) vals[i.dataset.ed] = Math.max(0, parseInt(i.value, 10) || 0);

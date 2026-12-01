@@ -24,3 +24,4 @@ Sujets repoussés à plus tard. Le plus récent en haut de chaque section.
 - **Calibrer la probabilité réelle** à partir des accouplements enregistrés (taux de réussite par génération et par niveau des parents).
 - **Dragodindes et volkornes** : passer d'une espèce travaillée à plusieurs en parallèle quand les muldos seront avancés.
 - **Synchronisation entre navigateurs.** Les données restent dans le navigateur, avec export et import JSON manuels.
+- **Jauge active hors de la plage de sérénité** : en jeu, la jauge continue-t-elle de se vider quand aucune monture n'est dans sa plage ? Pour l'instant l'outil la vide quand même (et affiche une alerte). Charles testera ; si elle ne se vide pas, la figer tant que les montures sont hors zone et ne pas la compter pour l'heure « prête ».

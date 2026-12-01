@@ -352,7 +352,7 @@ export function applyScan(state, steps, results, now = Date.now()) {
           const needF = Math.max(0, (p.sexe.F ?? 0) - inLot.filter(m => m.sex === 'F').length);
           for (let i = 0; i < want - have.length; i++) {
             const sex = i < needF ? 'F' : 'M';
-            s = act(s, 'addMount', { type: k, sex, state: 'fertile', band: e.lot ? e.lot.band : null, level: 1, loc: e.lot ? step.enclos : 0 }, now);
+            s = act(s, 'addMount', { type: k, sex, state: 'fertile', band: e.lot ? e.lot.band : null, level: 1, loc: e.lot ? step.enclos : 0, created: TYPES[k].gen === 1 }, now);
           }
         }
         continue;
@@ -367,7 +367,7 @@ export function applyScan(state, steps, results, now = Date.now()) {
         }
         for (let i = have.length; i < want; i++) {
           const st = step.kind === 'reserve' ? 'fertile' : step.kind;
-          s = act(s, 'addMount', { type: k, sex: step.sex, state: st, band: step.band, level: st === 'feconde' ? stdLevel : 1 }, now);
+          s = act(s, 'addMount', { type: k, sex: step.sex, state: st, band: step.band, level: st === 'feconde' ? stdLevel : 1, created: TYPES[k].gen === 1 }, now);
         }
       }
     }
