@@ -26,6 +26,12 @@ const clone = o => (typeof structuredClone === 'function' ? structuredClone(o) :
 const newMount = (s, m) => ({ id: s.nextId++, state: 'fertile', loc: 0, level: 1, xp: 0, band: null, ...m });
 const log = (s, now, text) => { s.log.unshift({ ts: now, text }); s.log.length = Math.min(s.log.length, 200); };
 
+// Bande d'une monture après ce que les jauges de sérénité de l'enclos ont réellement déplacé
+function movedBand(enc, band) {
+  if (band == null) return band;
+  const s0 = enc.lot.serStart || [BANDS[enc.lot.band].lo, BANDS[enc.lot.band].hi], d = enc.sim.lo.s - s0[0], b = BANDS[band];
+  return bandOf(Math.max(-5000, Math.min(5000, Math.round((b.lo + b.hi) / 2 + d))));
+}
 // Fige l'enclos à l'instant `at` (fin ou annulation d'un lot) : les jauges gardent ce qu'il en reste
 function freezeGauges(enc, at) { settle(enc, at); enc.sim.doneAt = null; delete enc.active; invalidate(enc); }
 // Verse ce qu'il faut pour l'étape `step` (les jauges déjà remplies au-delà ne sont pas vidées)
@@ -71,6 +77,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       enc.lot = { band: p.band, ids: [...ids], step: 1, stepStart: now, xp: 0, xp0: Math.min(...ms.map(m => m.xp || 0)), startedAt: now };
       // montures neuves : jauges à 0, sérénité dans la bande ; l'enclos garde ce qui restait dans ses jauges
       enc.sim = { t: now, g: { ...left }, lo: { s: b.lo, E: 0, M: 0, A: 0 }, hi: { s: b.hi, E: 0, M: 0, A: 0 }, doneAt: null };
+      enc.lot.serStart = [b.lo, b.hi];
       delete enc.g; invalidate(enc);
       pourStep(enc, 1, now);
       log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
@@ -91,10 +98,10 @@ export function act(state, type, p = {}, now = Date.now()) {
         if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
         log(s, at, `Enclos ${p.n} : étape ${lot.step}`);
       } else {
-        const [lo] = bandAfterLot(lot.band);
+        settle(enc, at);
         for (const m of s.mounts.filter(m => lot.ids.includes(m.id))) {
           m.loc = 0; m.state = 'feconde'; m.xp = (m.xp || 0) + lot.xp;
-          m.level = p.level || levelFromXp(m.xp); m.band = bandOf(lo);
+          m.level = p.level || levelFromXp(m.xp); m.band = movedBand(enc, m.band);
         }
         log(s, at, `Enclos ${p.n} : lot terminé, ${lot.ids.length} montures fécondes`);
         freezeGauges(enc, at); enc.lot = null; invalidate(enc);
@@ -136,7 +143,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (!m) break;
       // sa sérénité a bougé avec le groupe : on décale sa bande d'autant (ses gains, eux, ne sont pas suivis)
       settle(enc, now);
-      if (m.band != null) { const b = BANDS[m.band], d = enc.sim.lo.s - BANDS[enc.lot.band].lo; m.band = bandOf(Math.max(-5000, Math.min(5000, Math.round((b.lo + b.hi) / 2 + d)))); }
+      m.band = movedBand(enc, m.band);
       m.loc = 0; enc.lot.ids = enc.lot.ids.filter(id => id !== m.id); invalidate(enc);
       log(s, now, `Enclos ${p.n} : ${TYPES[m.type].name} ${m.sex === 'M' ? '♂' : '♀'} remis à l'étable`);
       break;
@@ -152,6 +159,17 @@ export function act(state, type, p = {}, now = Date.now()) {
       enc.sim.doneAt = null; invalidate(enc);
       m.loc = p.n; enc.lot.ids.push(m.id);
       log(s, now, `Enclos ${p.n} : ${TYPES[m.type].name} ${m.sex === 'M' ? '♂' : '♀'} ajouté depuis l'étable`);
+      break;
+    }
+    case 'setSer': {
+      if (!enc.lot) break;
+      settle(enc, now);
+      const sim = enc.sim, s0 = enc.lot.serStart || [BANDS[enc.lot.band].lo, BANDS[enc.lot.band].hi];
+      const d = sim.lo.s - s0[0], v = Math.max(-5000, Math.min(5000, Math.round(p.value)));
+      if (p.which === 'lo') { sim.lo.s = Math.min(v, sim.hi.s); enc.lot.serStart = [sim.lo.s - d, s0[1]]; }
+      else { sim.hi.s = Math.max(v, sim.lo.s); enc.lot.serStart = [s0[0], sim.hi.s - d]; }
+      sim.doneAt = null; invalidate(enc);
+      log(s, now, `Enclos ${p.n} : sérénité ${p.which === 'lo' ? 'la plus basse' : 'la plus haute'} à ${v}`);
       break;
     }
     case 'setGauge': {

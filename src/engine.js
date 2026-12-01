@@ -26,7 +26,7 @@ export function fmtTime(ts, now = Date.now()) {
 // ---- Carburants -------------------------------------------------------------------------
 // Décompose une dose (multiple de 2 000) en tailles : Gigantesques puis une taille d'appoint.
 export function compose(points) {
-  let rest = Math.max(0, Math.round(points / 2000) * 2000);
+  let rest = Math.max(0, Math.ceil(points / 2000 - 1e-9) * 2000);    // arrondi au-dessus : jamais moins que le besoin
   const out = [];
   for (const [name, size] of SIZES) {
     const n = Math.floor(rest / size);
@@ -162,7 +162,9 @@ const cloneSim = x => ({ t: x.t, doneAt: x.doneAt ?? null, g: { ...x.g }, lo: { 
 export function stepGoal(band, step) {
   const b = BANDS[band], gs = lotSteps(band)[step - 1].gauges.map(g => g.g);
   const goal = { stats: gs.filter(g => g in ZONES) };
-  if (step === 2) goal.shift = b.sign < 0 ? { ext: 'lo', to: b.lo + b.shift, dir: 1 } : { ext: 'hi', to: b.hi - b.shift, dir: -1 };
+  // étape 2 : toutes les montures doivent finir dans la plage de la jauge de l'étape 3
+  // (Amour : sérénité ≥ 0 pour une bande négative ; Endurance : ≤ -1 pour une bande positive)
+  if (step === 2) goal.shift = b.sign < 0 ? { ext: 'lo', to: ZONES.A[0], dir: 1 } : { ext: 'hi', to: ZONES.E[1], dir: -1 };
   return goal;
 }
 function goalMet(sim, goal) {
@@ -282,16 +284,19 @@ export function lotProgress(enc, now, settings) {
   const lot = enc.lot; if (!lot) return null;
   const st = stepStatus(enc, now, settings), b = BANDS[lot.band], sim = simulate(enc, now);
   const val = { E: Math.min(sim.lo.E, sim.hi.E), M: Math.min(sim.lo.M, sim.hi.M), A: Math.min(sim.lo.A, sim.hi.A) };
-  const goal = stepGoal(lot.band, lot.step), target = bandAfterLot(lot.band);
-  const moved = Math.abs(sim.lo.s - b.lo);
+  const goal = stepGoal(lot.band, lot.step), s0 = lot.serStart || [b.lo, b.hi];
+  const moved = Math.abs(sim.lo.s - s0[0]);
+  const left = b.sign < 0 ? Math.max(0, ZONES.A[0] - sim.lo.s) : Math.max(0, sim.hi.s - ZONES.E[1]);
+  const d = b.sign < 0 ? left : -left, total = moved + left;
   const parts = goal.stats.map(g => val[g] / FERT_MAX);
-  if (goal.shift) parts.push(Math.min(1, moved / b.shift));
+  if (goal.shift) parts.push(total ? moved / total : 1);
   return {
-    st, val, ser: [sim.lo.s, sim.hi.s], serTarget: target, serMoving: lot.step === 2 && moved < b.shift,
+    st, val, ser: [sim.lo.s, sim.hi.s], serTarget: [sim.lo.s + d, sim.hi.s + d], serMoving: lot.step === 2 && left > 0,
+    serStart: s0, serDir: b.sign < 0 ? 1 : -1,
     stepFrac: st.fertDone ? 1 : Math.min(...parts, 1),
     xpGauge: st.xp ? st.xp.gaugeNow : enc.xpGauge,
     lv: xpLevels(enc, st, settings),
-    shiftDone: Math.min(moved, b.shift), shift: b.shift, bandFrom: lot.band, bandTo: bandOf(target[0]),
+    shiftDone: moved, shift: total, bandFrom: bandOf(Math.round((s0[0] + s0[1]) / 2)), bandTo: bandOf(Math.round((sim.lo.s + sim.hi.s) / 2 + d)),
   };
 }
 // Ce qu'il faut dans chaque jauge pour l'étape `step` : ce qui manque à la monture la plus lente, plus la marge
@@ -303,8 +308,16 @@ export function stepNeeds(enc, band, step, now) {
     if (d.g === 'XP') return { g: 'XP' };
     const have = sim ? sim.g[d.g] : (checkpoint(enc).g[d.g] ?? 0);
     let target = d.dose;
-    if (sim && d.g in ZONES) target = Math.max(0, FERT_MAX - Math.min(sim.lo[d.g], sim.hi[d.g])) + Math.max(0, d.dose - FERT_MAX);
-    if (sim && (d.g === 'S+' || d.g === 'S-')) target = Math.max(0, b.shift - Math.abs(sim.lo.s - b.lo));
+    if (sim) {
+      const lo = sim.lo.s, hi = sim.hi.s;
+      if (d.g in ZONES) {
+        // marge : le temps que la monture la plus éloignée entre dans la plage (la sérénité bouge au même rythme)
+        const [zlo, zhi] = ZONES[d.g], margin = step === 2 ? Math.max(0, zlo - lo, hi - zhi) : 0;
+        target = Math.max(0, FERT_MAX - Math.min(sim.lo[d.g], sim.hi[d.g])) + margin;
+      }
+      if (d.g === 'S+') target = Math.max(0, ZONES.A[0] - lo);
+      if (d.g === 'S-') target = Math.max(0, hi - ZONES.E[1]);
+    }
     return { g: d.g, dose: target, have, pour: Math.max(0, target - have) };
   });
 }

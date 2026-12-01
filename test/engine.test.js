@@ -223,3 +223,19 @@ test('espèce de la stratégie, retrait en cours d\'étape, enclos sans monture'
   const m0 = gaugeNow(s.enclos[1], 'M', t0 + 2000e3);
   assert.equal(gaugeNow(s.enclos[1], 'M', t0 + 9000e3), m0);
 });
+
+test('sérénité réelle : le déplacement et la marge de Maturité partent de la plus basse du groupe', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepNeeds, lotProgress } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 0, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 0, ids: [1] }, t0);      // B1 : -5000 à -4001
+  const need = () => Object.fromEntries(stepNeeds(s.enclos[0], 0, 2, t0).map(n => [n.g, n.dose]));
+  assert.equal(need()['S+'], 5000);                              // -5000 → 0
+  assert.equal(need().M, 23000);                                 // 20 000 + 3 000 avant d'entrer en Maturité
+  s = act(s, 'setSer', { n: 1, which: 'lo', value: -4100 }, t0);
+  assert.equal(need()['S+'], 4100);
+  assert.equal(need().M, 22100);
+  assert.equal(lotProgress(s.enclos[0], t0, s.settings).serStart[0], -4100);
+});

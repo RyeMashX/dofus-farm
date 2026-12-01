@@ -228,14 +228,18 @@ function lotView(e, c) {
   // Pendant la transition : position de départ en fantôme, cible en pointillés, lot en plein.
   const X = v => pctW(v + 5000, 10000), W = (lo, hi) => pctW(hi - lo, 10000);
   const B = i => 'B' + (i + 1);
-  const b0 = BANDS[pr.bandFrom], [slo, shi] = pr.ser, [tlo, thi] = pr.serTarget;
-  const moving = st.step === 2, arrived = st.step === 3 || (moving && pr.shiftDone >= pr.shift);
+  const [f0, f1] = pr.serStart, [slo, shi] = pr.ser, [tlo, thi] = pr.serTarget;
+  const moving = st.step === 2, arrived = st.step === 3 || (moving && !pr.serMoving);
+  // sérénité réelle : la plus basse du groupe s'il faut monter, la plus haute s'il faut descendre
+  const which = pr.serDir > 0 ? 'lo' : 'hi', serEd = ui.open === 'ser' + e.n;
+  const serForm = serEd ? `<div class="form row small"><label>Sérénité ${which === 'lo' ? 'la plus basse' : 'la plus haute'} du groupe, en jeu <input class="num" type="number" min="-5000" max="5000" id="serv" value="${which === 'lo' ? slo : shi}"></label><button class="small primary" data-act="setSer" data-n="${e.n}" data-which="${which}">Enregistrer</button>
+    <p class="note" style="width:100%;margin:2px 0 0">Elle fixe le déplacement à prévoir à l'étape 2 : ${which === 'lo' ? 'faire passer la plus basse à 0 ou plus (plage de l\'Amour)' : 'faire passer la plus haute à -1 ou moins (plage de l\'Endurance)'}.</p></div>` : '';
   const lane = (g, lo, hi, row) => `<i class="sl-z" style="left:${X(lo)};width:${W(lo, hi)};top:${row * 33.3}%;background:${GAUGES[g].color}"><span>${GSVG[g]}</span></i>`;
   const serHead = moving && !arrived ? `<b>${B(pr.bandFrom)} → ${B(pr.bandTo)}</b><span class="muted">${fmtInt(pr.shiftDone)} / ${fmtInt(pr.shift)}</span>`
     : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>`;
-  const serene = `<div class="blk"><div class="blk-h"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span><span class="spacer"></span>${serHead}</div>
+  const serene = `<div class="blk"><div class="blk-h"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span><span class="spacer"></span>${serHead}${st.step <= 2 ? `<button class="eg-e" data-act="toggle" data-k="ser${e.n}" title="Saisir la sérénité réelle du groupe">${ICO_EDIT}</button>` : ''}</div>${serForm}
     <div class="sl-ax">${lane('E', -5000, -1, 0)}${lane('M', -2000, 2000, 1)}${lane('A', 0, 5000, 2)}
-      ${moving ? `<i class="sl-from" style="left:${X(b0.lo)};width:${W(b0.lo, b0.hi)}"></i><i class="sl-to" style="left:${X(tlo)};width:${W(tlo, thi)}"></i>` : ''}
+      ${moving ? `<i class="sl-from" style="left:${X(f0)};width:${W(f0, f1)}"></i><i class="sl-to" style="left:${X(tlo)};width:${W(tlo, thi)}"></i>` : ''}
       <i class="sl-cur" style="left:${X(slo)};width:${W(slo, shi)}"></i></div>
     <div class="sl-tk">${[-5000, -2000, 0, 2000, 5000].map(v => `<span style="left:${X(v)}">${v === 0 ? 0 : (v / 1000) + ' k'}</span>`).join('')}</div></div>`;
   // XP : niveau actuel, fin d'étape et fécondation sur une même barre ; jauge de l'enclos en dessous
@@ -772,6 +776,7 @@ function onClick(ev) {
     case 'toggleGauge': run('toggleGauge', { n, g: t.dataset.g }); break;
     case 'lotRemove': run('lotRemove', { n, type: t.dataset.type, sex: t.dataset.sex }); break;
     case 'lotAdd': run('lotAdd', { n, type: t.dataset.type, sex: t.dataset.sex, band: t.dataset.band === '' ? null : +t.dataset.band }); break;
+    case 'setSer': run('setSer', { n, which: t.dataset.which, value: +$('#serv').value }); ui.open = null; render(); done(`Enclos ${n} : sérénité enregistrée`); break;
     case 'setGauge': {
       const g = t.dataset.g, value = +$('#gv').value;
       if (g === 'XP') run('setXpGauge', { n, value }); else run('setGauge', { n, g, value });
