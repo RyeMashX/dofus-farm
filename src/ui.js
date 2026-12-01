@@ -183,22 +183,37 @@ function fixForm(e) {
     <label>commencée à <input type="time" id="fstart" value="${hm}"></label><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label></div>
     <div class="row"><button class="small primary" data-act="fixLot" data-n="${e.n}">Enregistrer</button></div></div>`;
 }
+// Étable en matrice : une ligne par type (image + nom), une colonne par bande de sérénité puis fécondes et stériles.
+// Chaque case : ♀ en haut, ♂ en bas ; le fond s'intensifie avec le nombre.
 function etableCard(c) {
   const sp = S.settings.species;
-  const rows = TYPES_BY_SP[sp].map(t => {
-    const ms = S.mounts.filter(m => m.type === t.key && !m.loc);
-    if (!ms.length) return '';
-    const fert = ms.filter(m => m.state === 'fertile'), fec = ms.filter(m => m.state === 'feconde'), ste = ms.filter(m => m.state === 'sterile');
-    const byBand = {};
-    for (const m of fert) { const k = m.band ?? '?'; (byBand[k] ||= { M: 0, F: 0 })[m.sex]++; }
-    const fertTxt = Object.entries(byBand).map(([b, n]) => `<span title="${b === '?' ? 'sérénité inconnue' : esc(bandLabel(+b))}">${b === '?' ? '?' : 'B' + (+b + 1)} ${n.M ? n.M + '♂' : ''}${n.F ? n.F + '♀' : ''}</span>`).join(' ');
-    const cnt = arr => { const m = arr.filter(x => x.sex === 'M').length, f = arr.length - m; return `${m ? m + '♂' : ''}${f ? ' ' + f + '♀' : ''}`; };
-    return `<tr><td>${tname(t.key)} <span class="muted">g${t.gen}</span></td><td>${fertTxt}</td><td>${cnt(fec)}</td><td>${cnt(ste)}</td></tr>`;
-  }).join('');
-  return `<div class="card"><div class="title"><h2>Étable · ${SPECIES[sp].plural}</h2><button class="small secondary" data-act="toggle" data-k="addm">+ monture</button></div>
+  const all = S.mounts.filter(m => !m.loc && TYPES[m.type]?.sp === sp);
+  const unk = all.some(m => m.state === 'fertile' && m.band == null);
+  const cols = [...BANDS.map(b => ({ id: 'b' + b.id, h: 'B' + (b.id + 1), t: bandLabel(b.id), f: m => m.state === 'fertile' && m.band === b.id })),
+    ...(unk ? [{ id: 'b?', h: '?', t: 'Sérénité inconnue', f: m => m.state === 'fertile' && m.band == null }] : []),
+    { id: 'fec', h: 'Féc.', t: 'Fécondes', f: m => m.state === 'feconde' },
+    { id: 'ste', h: 'Stér.', t: 'Stériles', f: m => m.state === 'sterile' }].filter(col => !['fec', 'ste'].includes(col.id) || all.some(col.f));
+  const firstSt = cols.find(x => x.id === 'fec' || x.id === 'ste'); if (firstSt) firstSt.sep = true;
+  const cnt = ms => ({ F: ms.filter(m => m.sex === 'F').length, M: ms.filter(m => m.sex === 'M').length });
+  const cell = (ms, col, strong) => {
+    const n = cnt(ms), tot = n.F + n.M;
+    const heat = tot ? Math.min(0.08 + tot * 0.06, 0.4) : 0;
+    return `<div class="ec${tot ? '' : ' z'}${col.sep ? ' sep' : ''}${strong ? ' tt' : ''}" title="${esc(col.t)} : ${n.F} ♀, ${n.M} ♂" style="${tot ? `--h:${heat}` : ''}">${tot ? `<span class="sex-F">${n.F || ''}</span><span class="sex-M">${n.M || ''}</span>` : ''}</div>`;
+  };
+  const types = TYPES_BY_SP[sp].filter(t => all.some(m => m.type === t.key));
+  const grid = `grid-template-columns: minmax(0, 1fr) repeat(${cols.length}, 27px) 30px`;
+  const head = `<div class="eg-r eg-h" style="${grid}"><div></div>${cols.map(col => `<div class="${col.sep ? 'sep' : ''}" title="${esc(col.t)}">${col.h}</div>`).join('')}<div>Total</div></div>`;
+  const row = t => {
+    const ms = all.filter(m => m.type === t.key);
+    return `<div class="eg-r" style="${grid}"><div class="eg-t" title="${tname(t.key)} · gen ${t.gen}">${ico(t.key)}<span class="nm">${tname(t.key)}</span>${t.gen > 1 ? `<span class="g">g${t.gen}</span>` : ''}</div>
+      ${cols.map(col => cell(ms.filter(col.f), col)).join('')}${cell(ms, { t: 'Total' }, true)}</div>`;
+  };
+  const foot = `<div class="eg-r eg-f" style="${grid}"><div class="eg-t"><span class="nm">Total</span></div>${cols.map(col => cell(all.filter(col.f), col, true)).join('')}${cell(all, { t: 'Total' }, true)}</div>`;
+  const n = cnt(all);
+  return `<div class="card"><div class="title"><h2 style="white-space:nowrap">Étable · ${SPECIES[sp].plural} <span class="muted small" style="font-weight:500">${all.length} · <span class="sex-F">${n.F} ♀</span> <span class="sex-M">${n.M} ♂</span></span></h2><button class="small secondary" data-act="toggle" data-k="addm">Corriger</button></div>
     ${ui.open === 'addm' ? addMountForm() : ''}
-    ${rows ? `<table class="grid"><tr><th>Type</th><th>Fertiles (bande)</th><th>Fécondes</th><th>Stériles</th></tr>${rows}</table>
-    <p class="note">B1 à B6 : bandes de sérénité de -5 000 à 5 000 (voir Capture). Pour corriger : bouton « + monture » (ajouter ou retirer).</p>` : '<p class="note">Étable vide.</p>'}</div>`;
+    ${types.length ? `<div class="eg">${head}${types.map(row).join('')}${foot}</div>
+    <p class="note">B1 à B6 : sérénité de -5 000 à 5 000 (survole une colonne pour la plage). Dans chaque case, <span class="sex-F">♀</span> en haut, <span class="sex-M">♂</span> en bas.</p>` : '<p class="note">Étable vide.</p>'}</div>`;
 }
 function addMountForm() {
   const sp = S.settings.species;
