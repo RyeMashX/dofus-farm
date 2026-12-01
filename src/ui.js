@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -189,18 +189,43 @@ function viewEnclos(c) {
   const cards = c.encs.map(e => {
     if (!e.lot) return `<div class="card dim"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge">vide</span></div>
       <p class="note">Jauge XP : ${fmtInt(e.xpGauge)} <button class="link small" data-act="toggle" data-k="xpg${e.n}">corriger</button></p>${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}</div>`;
-    const st = c.status[e.n], steps = lotSteps(e.lot.band), cur = steps[st.step - 1];
-    return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
-      <div class="row small">${filterHint(e.lot.band)}</div>
-      <div class="instr">${cur.gauges.map(g => g.g === 'XP' ? `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><span class="muted small" style="grid-column: span 2">en cours</span></div>` : gaugeInstr(g, e)).join('')}</div>
-      <div class="small">${st.fertDone ? `<b>Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête à <b>${fmtTime(st.readyAt, c.now)}</b> (dans ${fmtDur(st.remaining)})`}
-      ${st.xp ? ` · XP gagnée ${fmtInt(st.xp.now)} · jauge ${fmtInt(st.xp.gaugeNow)}` : ''}
-      · XP du lot ${fmtInt(e.lot.xp)} (niv ≈ ${levelFromXp((e.lot.xp0 || 0) + e.lot.xp + (st.xp ? st.xp.now : 0))})</div>
-      ${groupList(e.lot.ids)}
-      <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
-      ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
+    return lotView(e, c);
   }).join('');
   return cards + etableCard(c);
+}
+// Enclos avec un lot : frise des 3 étapes, puis l'évolution de toutes les barres
+function lotView(e, c) {
+  const pr = lotProgress(e, c.now, S.settings), st = pr.st, steps = lotSteps(e.lot.band);
+  const pctW = (v, max) => `${Math.max(0, Math.min(100, v / max * 100)).toFixed(1)}%`;
+  // Frise des étapes
+  const frise = `<div class="frise">${steps.map((s, i) => {
+    const n = i + 1, etat = n < st.step || (n === st.step && st.fertDone) ? 'fait' : n === st.step ? 'cours' : 'avenir';
+    const fill = etat === 'fait' ? 1 : etat === 'cours' ? pr.stepFrac : 0;
+    return `<div class="fz ${etat}"><div class="fz-h"><span class="fz-n">${n}</span>${s.gauges.map(g => gChip(g.g)).join('')}</div><div class="fz-b"><i style="width:${pctW(fill, 1)}"></i></div></div>`;
+  }).join('')}</div>`;
+  // Barres des montures
+  const bar = g => {
+    const v = pr.val[g], full = v >= 20000;
+    return `<div class="bl">${gChip(g)}<span class="bl-n">${esc(GAUGES[g].label)}</span><div class="bl-b"><i style="width:${pctW(v, 20000)};background:${GAUGES[g].color}"></i></div><span class="bl-v${full ? ' ok' : ''}">${full ? '✓' : fmtInt(v)}</span></div>`;
+  };
+  // Sérénité : axe -5 000 à 5 000, plages des jauges sous l'axe, intervalle du lot (et cible pendant le déplacement)
+  const X = v => pctW(v + 5000, 10000);
+  const zone = (g, lo, hi) => `<i class="sz" style="left:${X(lo)};width:${pctW(hi - lo, 10000)};background:${GAUGES[g].color}" title="${esc(GAUGES[g].label)} : ${lo} à ${hi}"></i>`;
+  const [slo, shi] = pr.ser, [tlo, thi] = pr.serTarget;
+  const serene = `<div class="bl"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span>
+    <div class="sx"><div class="sx-t">${pr.serMoving ? `<i class="sx-tg" style="left:${X(tlo)};width:${pctW(thi - tlo, 10000)}" title="Cible : ${tlo} à ${thi}"></i>` : ''}<i class="sx-cur" style="left:${X(slo)};width:${pctW(shi - slo, 10000)}"></i><i class="sx-0"></i></div>
+      <div class="sx-z">${zone('E', -5000, -1)}</div><div class="sx-z">${zone('M', -2000, 2000)}</div><div class="sx-z">${zone('A', 0, 5000)}</div></div>
+    <span class="bl-v">${fmtInt(slo)}<br>${fmtInt(shi)}</span></div>`;
+  // Jauge XP de l'enclos, avec les paliers de débit
+  const xpb = `<div class="bl">${gChip('XP')}<span class="bl-n">XP enclos</span><div class="bl-b xp"><i style="width:${pctW(pr.xpGauge, 200000)};background:${GAUGES.XP.color}"></i>${[80000, 140000, 180000].map(t => `<b style="left:${X(t / 20 - 5000)}"></b>`).join('')}</div><span class="bl-v">${fmtInt(Math.round(pr.xpGauge / 1000))} k</span></div>`;
+  return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+    <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span>${st.fertDone ? `<b class="ok">Prête</b>&nbsp;depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b>&nbsp;<span class="muted">(${fmtDur(st.remaining)})</span>`}</div>
+    ${frise}
+    <div class="bars">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}
+      <div class="bl-foot muted small">Monture la plus lente du lot · niveau ≈ ${pr.level}</div></div>
+    ${groupList(e.lot.ids)}
+    <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
+    ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
 }
 function xpGaugeForm(e) {
   return `<div class="form row small"><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">OK</button></div>`;

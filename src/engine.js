@@ -157,6 +157,29 @@ export function stepStatus(enc, now, settings) {
   }
   return out;
 }
+// Avancement estimé d'un lot : jauges des montures (la plus lente du lot), sérénité, jauge XP de l'enclos.
+// Les jauges de l'enclos versent 1 point par seconde ; la Maturité de l'étape 2 ne monte qu'une fois la monture
+// entrée dans sa plage, d'où le retard (dose - 20 000) pour la plus éloignée.
+export function lotProgress(enc, now, settings) {
+  const lot = enc.lot; if (!lot) return null;
+  const st = stepStatus(enc, now, settings), steps = lotSteps(lot.band), b = BANDS[lot.band];
+  const val = { E: 0, M: 0, A: 0 };
+  steps.forEach((s, i) => {
+    for (const g of s.gauges) if (g.g in val) {
+      if (i + 1 < lot.step) val[g.g] = FERT_MAX;
+      else if (i + 1 === lot.step) val[g.g] = Math.max(0, Math.min(FERT_MAX, Math.round(st.elapsed - (s.dur - FERT_MAX))));
+    }
+  });
+  const moved = lot.step > 2 ? b.shift : lot.step === 2 ? Math.min(b.shift, Math.round(st.elapsed)) : 0;
+  const d = b.sign < 0 ? moved : -moved;
+  const target = bandAfterLot(lot.band);
+  return {
+    st, val, ser: [b.lo + d, b.hi + d], serTarget: target, serMoving: lot.step === 2 && moved < b.shift,
+    stepFrac: Math.min(1, st.elapsed / st.st.dur),
+    xpGauge: st.xp ? st.xp.gaugeNow : enc.xpGauge,
+    level: st.xp ? st.xp.levelNow : levelFromXp((lot.xp0 || 0) + (lot.xp || 0)),
+  };
+}
 const stdSecond = settings => xpDrain(FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap, STEP_REF).consumed;
 
 // ---- Inventaire -----------------------------------------------------------------------------

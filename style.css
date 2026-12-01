@@ -257,3 +257,33 @@ details.det > summary { cursor: pointer; font-size: 13px; font-weight: 600; padd
 .toast.out { opacity: 0; transform: translate(-50%, 8px); transition: opacity .3s, transform .3s; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes toast-pop { 0% { transform: scale(.4); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
+
+/* Enclos : frise des étapes et barres */
+.frise { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 8px 0 6px; }
+.fz { background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 5px; }
+.fz.cours { border-color: var(--accent); }
+.fz.avenir { opacity: .55; }
+.fz-h { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; }
+.fz-h .g { transform: scale(.85); }
+.fz-n { font-size: 11px; font-weight: 800; color: var(--muted); margin-right: 2px; }
+.fz.fait .fz-n { color: var(--sc); } .fz.cours .fz-n { color: var(--accent); }
+.fz-b { height: 4px; border-radius: 2px; background: #2a2d35; overflow: hidden; }
+.fz-b i { display: block; height: 100%; background: var(--accent); }
+.fz.fait .fz-b i { background: var(--sc); }
+.bars { display: grid; grid-template-columns: auto auto 1fr auto; gap: 7px 8px; align-items: center; background: var(--card2); border-radius: 8px; padding: 8px; margin: 6px 0; }
+.bl { display: contents; }
+.bl-n { font-size: 12px; font-weight: 600; }
+.bl-b { position: relative; height: 10px; border-radius: 5px; background: #2a2d35; overflow: hidden; }
+.bl-b i { display: block; height: 100%; border-radius: 5px; transition: width .4s; }
+.bl-b.xp b { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(0,0,0,.55); }
+.bl-v { min-width: 38px; font-size: 11px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.bl-v.ok { color: var(--sc); font-size: 13px; }
+.sx { display: flex; flex-direction: column; gap: 2px; }
+.sx-t { position: relative; height: 12px; border-radius: 3px; background: #2a2d35; }
+.sx-t i { position: absolute; top: 0; bottom: 0; }
+.sx-cur { background: var(--accent); border-radius: 3px; min-width: 3px; }
+.sx-tg { border: 1px dashed var(--accent); border-radius: 3px; }
+.sx-0 { left: 50%; width: 1px; background: var(--muted); opacity: .5; }
+.sx-z { position: relative; height: 3px; }
+.sx-z i { position: absolute; top: 0; bottom: 0; border-radius: 2px; opacity: .55; }
+.bl-foot { grid-column: 1 / -1; text-align: right; }
