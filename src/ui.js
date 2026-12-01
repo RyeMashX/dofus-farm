@@ -82,10 +82,15 @@ function stepInstr(enc, fromStep, toStep, refillFrom) {
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
 const filterHint = band => `<span class="flt-s"><span class="muted">Sérénité</span><span class="fg" title="Filtre sérénité de l'étable"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
+// Tuile de monture : image, nom en cartouche, puis un contenu à droite (quantités, niveau, bouton…)
+const sexN = (n, sx) => n ? `<b class="sex-${sx}">${n}<small>${sx === 'F' ? '♀' : '♂'}</small></b>` : '';
+const mtile = (k, right = '', cls = '', attrs = '', sub = '') => `<div class="tile${cls ? ' ' + cls : ''}" title="${tname(k)} · gen ${TYPES[k]?.gen ?? '?'}" ${attrs}>${ico(k)}${sub ? `<span class="tile-txt"><span class="lib">${tname(k)}</span><span class="tile-sub muted">${sub}</span></span>` : `<span class="lib">${tname(k)}</span>`}<span class="spacer"></span>${right}</div>`;
+// Tuile compacte en ligne, pour un texte (couples, arbre des lignées)
+const mtag = (k, extra = '') => `<span class="mtag">${ico(k)}<span class="lib">${tname(k)}</span>${extra}</span>`;
 const groupTiles = ids => {
   const by = {};
   for (const g of summarize(S, ids)) (by[g.type] ||= { type: g.type, gen: g.gen, F: 0, M: 0 })[g.sex] += g.n;
-  return `<div class="tiles">${Object.values(by).map(t => `<div class="tile" title="${tname(t.type)} · gen ${t.gen}">${ico(t.type)}<span class="lib">${tname(t.type)}</span><span class="spacer"></span>${t.F ? `<b class="sex-F">${t.F}<small>♀</small></b>` : ''}${t.M ? `<b class="sex-M">${t.M}<small>♂</small></b>` : ''}</div>`).join('')}</div>`;
+  return `<div class="tiles">${Object.values(by).map(t => mtile(t.type, sexN(t.F, 'F') + sexN(t.M, 'M'))).join('')}</div>`;
 };
 const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
@@ -165,8 +170,8 @@ function lotCard(l, c) {
 function coupleBlock(cp, i, c) {
   const key = 'mate' + cp.a.id + '-' + cp.b.id;
   const open = ui.open === key;
-  return `<div class="couple"><div>${tico(cp.a.type)} ${sexIcon(cp.a.sex)} <span class="muted small">niv ${cp.a.level}</span> × ${tico(cp.b.type)} ${sexIcon(cp.b.sex)} <span class="muted small">niv ${cp.b.level}</span><br>
-    → <b>${tico(cp.target)}</b> <span class="muted small">gen ${cp.gen}</span></div>
+  const par = m => mtag(m.type, `${sexIcon(m.sex)}<span class="muted small">niv ${m.level}</span>`);
+  return `<div class="couple"><div class="cpl2"><span></span>${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${mtag(cp.target, `<span class="muted small">gen ${cp.gen}</span>`)}</div>
     <div style="text-align:right"><span class="pct">${pct(cp.use ? cp.p1 : cp.p0)}</span><br><span class="small ${cp.use ? 'sex-M' : 'muted'}">${cp.use ? 'avec Optimakina' : 'sans Optimakina'}</span></div></div>
     <p class="note">${cp.p0 >= 1 ? 'Déjà 100 % : pas d\'Optimakina.' : `${cp.use ? esc(cp.optiName) + ' conseillée' : 'Pas d\'Optimakina'} : ${kamas(cp.price)} ${cp.use ? '<' : '≥'} +${Math.round(cp.dp * 100)} % × ${kamas(cp.redo)} (refaire un ${tname(cp.target)} en cas d'échec) = ${kamas(cp.saving)}.`}</p>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
@@ -497,7 +502,7 @@ function viewLignees(c) {
     if (n.etable) tags.push(`<span class="badge">${n.etable} en étable</span>`);
     if (n.jobs > 1e-6) tags.push(`<span class="badge acc">à faire naître : ${Math.ceil(n.jobs - 1e-6)} (≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} essais)</span>`);
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
-    const line = `<span class="node"><b>${tico(n.k)}</b><span class="muted small">gen ${t.gen}</span>${tags.join('')}</span>`;
+    const line = `<span class="node">${mtag(n.k, `<span class="muted small">gen ${t.gen}</span>`)}${tags.join('')}</span>`;
     if (!n.children.length) return `<div class="${top ? '' : 'tree'}">${line}</div>`;
     return `<details ${top ? '' : 'open'} class="${top ? '' : 'tree'}"><summary>${line}</summary>${n.children.map(ch => nodeHtml(ch, false)).join('')}</details>`;
   };
@@ -527,15 +532,14 @@ function viewCapture(c) {
   }).sort((a, b) => b.need - a.need);
   const total = needs.reduce((s, n) => s + n.need, 0);
   const sum = `<div class="card"><h2>À capturer</h2>
-    <p class="note">Pour les cibles des générations ${p.g0 ?? '-'} à ${(p.g0 ?? 0) + p.H - 1}, en comptant les échecs prévus. Le partage mâles et femelles rééquilibre ta réserve.</p>
-    <table class="grid"><tr><th>Couleur</th><th>Il en faut encore</th><th>En réserve</th><th></th></tr>
-    ${needs.map(n => `<tr><td>${esc(n.col)}</td><td><b>${n.need}</b>${n.need ? ` <span class="muted">(${n.nM}♂ ${n.nF}♀)</span>` : ''}</td><td>${n.have}</td><td>${n.created ? '' : '<span class="badge acc">jamais capturé</span>'}</td></tr>`).join('')}
-    </table><p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / 2)}</b> filets multiplicateurs.</p></div>`;
+    <p class="note">Pour les cibles des générations ${p.g0 ?? '-'} à ${(p.g0 ?? 0) + p.H - 1}, en comptant les échecs prévus. À droite, le nombre à capturer par sexe : le partage rééquilibre ta réserve.</p>
+    <div class="tiles">${needs.map(n => mtile(n.k, n.need ? `${sexN(n.nF, 'F')}${sexN(n.nM, 'M')}` : '<span class="ok small">✓</span>', n.need ? '' : 'dim', '', `${n.have} en réserve`)).join('')}</div>
+    <p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / 2)}</b> filets multiplicateurs.</p></div>`;
   const scanCard = `<div class="card"><h2>Après une session de capture</h2><p class="note">Le plus simple : scanne la réserve de l'étable (12 captures du panneau de filtres). L'outil se met à jour tout seul.</p><div class="row"><button class="primary small" data-act="scanStart" data-mode="reserve">Scanner la réserve · 12</button></div></div>`;
   const form = `<div class="card"><h2>Saisie manuelle (secours)</h2>
     <p class="note">Dans l'étable : filtre Type ${esc(SPECIES[sp].label)} et Génération 1, puis le filtre Sérénité bande par bande. Compte chaque couleur et chaque sexe, et note-les dans la colonne de la bande.</p>
-    <table class="grid"><tr><th></th>${BANDS.map(b => `<th title="${esc(bandLabel(b.id))}">B${b.id + 1}<br><span class="muted small">${esc(b.lo)}<br>${esc(b.hi)}</span></th>`).join('')}</tr>
-    ${colors.flatMap(col => ['M', 'F'].map(sx => `<tr><td>${esc(col)} ${sexIcon(sx)}</td>${BANDS.map(b => `<td><input class="num tiny" type="number" min="0" data-cap="${esc(col)}|${sx}|${b.id}"></td>`).join('')}</tr>`)).join('')}
+    <table class="grid capt"><tr><th colspan="2"></th>${BANDS.map(b => `<th title="${esc(bandLabel(b.id))}">B${b.id + 1}<br><span class="muted small">${esc(b.lo)}<br>${esc(b.hi)}</span></th>`).join('')}</tr>
+    ${colors.flatMap(col => ['M', 'F'].map(sx => `<tr class="${sx === 'M' ? 'tm1' : 'tm2'}">${sx === 'M' ? `<td class="tdm" rowspan="2">${ico(typeKey(sp, [col]))}<span class="tdm-n">${esc(col)}</span></td>` : ''}<td class="tds">${sexIcon(sx)}</td>${BANDS.map(b => `<td><input class="num tiny" type="number" min="0" data-cap="${esc(col)}|${sx}|${b.id}"></td>`).join('')}</tr>`)).join('')}
     </table><div class="row"><button class="primary" data-act="saveCaptures">Enregistrer les captures</button><span class="muted small" id="capmsg"></span></div></div>`;
   return sum + scanCard + form;
 }
@@ -570,7 +574,7 @@ function viewRecyclage(c) {
     <p class="note">Deux stériles de même génération donnent une monture fertile, l'une des deux au hasard (couleur et sexe), jauges à zéro.</p>
     ${c.clones.map(cl => {
       const key = 'cl' + cl.a.id + '-' + cl.b.id;
-      return `<div class="row"><span class="grow">${tname(cl.a.type)} ${sexIcon(cl.a.sex)} + ${tname(cl.b.type)} ${sexIcon(cl.b.sex)} <span class="muted small">gen ${cl.gen}${cl.both ? ' · les deux issues sont utiles' : ' · une issue sur deux utile'}</span></span>
+      return `<div class="row"><span class="grow cpl">${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="muted">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}<span class="muted small">gen ${cl.gen}${cl.both ? ' · les deux issues sont utiles' : ' · une issue sur deux utile'}</span></span>
         <button class="small ok" data-act="toggle" data-k="${key}">${ui.open === key ? 'Fermer' : 'Fait'}</button></div>
         ${ui.open === key ? `<div class="form" data-a="${cl.a.id}" data-b="${cl.b.id}"><div class="row small">Résultat :
           <select id="ck"><option value="a">${tname(cl.a.type)} ${cl.a.sex === 'M' ? '♂' : '♀'}</option><option value="b">${tname(cl.b.type)} ${cl.b.sex === 'M' ? '♂' : '♀'}</option></select>
@@ -580,7 +584,7 @@ function viewRecyclage(c) {
   const st = S.mounts.filter(m => m.state === 'sterile');
   const groups = {};
   for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
-  const list = `<div class="card"><h2>Stériles</h2>${st.length ? `<table class="grid"><tr><th>Type</th><th>Nb</th><th></th></tr>${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => `<tr><td>${tname(g[0].type)} ${sexIcon(g[0].sex)} <span class="muted">g${TYPES[g[0].type].gen}</span></td><td>${g.length}</td><td><button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire 1</button></td></tr>`).join('')}</table>
+  const list = `<div class="card"><h2>Stériles</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>`)).join('')}</div>
     <p class="note">Extraire : la monture disparaît contre des ressources (autant que sa génération, à partir de la gen 2).</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
   const stats = `<div class="card"><h2>Compteurs</h2><div class="kpis">
     <div class="kpi"><div class="v">${S.stats.births}</div><div class="l">naissances (succès : 1 000)</div><div class="bar"><i style="width:${Math.min(100, S.stats.births / 10)}%"></i></div></div>
@@ -597,11 +601,11 @@ function viewCollection() {
   for (const t of types) (byGen[t.gen] ||= []).push(t);
   const done = types.filter(t => (S.created || {})[t.key]).length;
   return `<div class="card"><div class="title"><h2>Collection</h2><select id="colsp">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${v.plural}</option>`).join('')}</select></div>
-    <p class="note">${done}/${types.length} types créés. Un clic sur une étiquette corrige l'état (créé / pas créé).</p>
+    <p class="note">${done}/${types.length} types créés. Un clic sur une tuile corrige l'état (créé / pas créé).</p>
     <div class="bar"><i style="width:${(100 * done / types.length).toFixed(1)}%"></i></div></div>`
     + Object.entries(byGen).map(([g, ts]) => {
       const d = ts.filter(t => (S.created || {})[t.key]).length;
-      return `<div class="card"><h3>Génération ${g} · ${d}/${ts.length}</h3><div class="chips">${ts.map(t => `<span class="chip ${(S.created || {})[t.key] ? 'ok' : ''}" data-act="toggleCreated" data-k="${t.key}">${esc(t.name)}</span>`).join('')}</div></div>`;
+      return `<div class="card"><h3>Génération ${g} · ${d}/${ts.length}</h3><div class="tiles col">${ts.map(t => { const ok = (S.created || {})[t.key]; return mtile(t.key, ok ? '<b class="ok">✓</b>' : '', ok ? 'done' : 'todo', `data-act="toggleCreated" data-k="${t.key}"`); }).join('')}</div></div>`;
     }).join('');
 }
 
