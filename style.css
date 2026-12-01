@@ -429,3 +429,7 @@ table.capt th .small { font-size: 9.5px; }
 .warnline { margin: 4px 0; font-size: 12px; color: #f08a86; }
 .sp-h { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 .sp-h:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+.later { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 4px 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.later .node { min-width: 0; }
+.later:last-child { border-bottom: 0; }
+.later-r { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }

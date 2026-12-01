@@ -582,7 +582,7 @@ function viewLignees(c) {
     if (n.feconde) tags.push(`<span class="badge ok">${n.feconde} féconde${n.feconde > 1 ? 's' : ''}</span>`);
     if (n.lot) tags.push(`<span class="badge info">${n.lot} en enclos</span>`);
     if (n.etable) tags.push(`<span class="badge">${n.etable} en étable</span>`);
-    if (n.jobs > 1e-6) tags.push(`<span class="badge acc">à faire naître : ${Math.ceil(n.jobs - 1e-6)} (≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} essais)</span>`);
+    if (n.jobs > 1e-6) tags.push(`<span class="badge acc" title="≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} accouplements prévus pour ${Math.ceil(n.jobs - 1e-6)} naissance(s), réussite estimée ${pct(p.pStd(n.k))}">à naître : ${Math.ceil(n.jobs - 1e-6)}</span>`);
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
     const line = `<span class="node">${mtag(n.k, `<span class="muted small">gen ${t.gen}</span>`)}${tags.join('')}</span>`;
     if (!n.children.length) return `<div class="${top ? '' : 'tree'}">${line}</div>`;
@@ -595,7 +595,20 @@ function viewLignees(c) {
   return `<div class="card"><h2>Cibles actuelles</h2>
     <p class="note">Les types pas encore créés des générations ${p.g0} à ${p.g0 + p.H - 1} (horizon réglable dans ⚙). Collection : ${created}/${TYPES_BY_SP[sp].length}. Niveau prévu en sortie de lot : ${p.L}.</p>
     <p class="note">Déplie une cible pour voir le chemin jusqu'aux montures disponibles. Les quantités tiennent compte des échecs (probabilité ${pct(prob(p.L, p.L, false))} sans Optimakina, ${pct(prob(p.L, p.L, true))} avec).</p></div>`
-    + gens.map(g => `<div class="card"><h3>Génération ${g}</h3>${byGen[g].map(k => nodeHtml(tree(p, S, k), true)).join('')}</div>`).join('');
+    + gens.map(g => `<div class="card"><h3>Génération ${g}</h3>${byGen[g].map(k => nodeHtml(tree(p, S, k), true)).join('')}</div>`).join('')
+    + laterGens(p, sp, gens.length ? Math.max(...gens) : 0);
+}
+// Générations au-delà de l'horizon : recettes seulement (pas encore de quantités), repliées
+function laterGens(p, sp, after) {
+  const byGen = {};
+  for (const t of TYPES_BY_SP[sp]) if (t.gen > after) (byGen[t.gen] ||= []).push(t);
+  const gs = Object.keys(byGen).map(Number).sort((a, b) => a - b);
+  if (!gs.length) return '';
+  const line = t => `<div class="later"><span class="node">${mtag(t.key)}${(S.created || {})[t.key] ? '<span class="badge ok">créé</span>' : ''}</span>
+    ${(t.recipes || []).length ? `<span class="later-r"><span class="muted">←</span>${t.recipes.map(r => `${mtag(r[0])}<span class="muted">×</span>${mtag(r[1])}`).join('<span class="muted small">ou</span>')}</span>` : ''}</div>`;
+  return `<div class="card"><h3>Plus tard · générations ${gs[0]} à ${gs[gs.length - 1]}</h3>
+    <p class="note">Hors de l'horizon : les recettes seulement. Les quantités apparaîtront quand ces générations deviendront des cibles.</p>
+    ${gs.map(g => `<details class="det"><summary>Génération ${g} · ${byGen[g].length} types</summary>${byGen[g].map(line).join('')}</details>`).join('')}</div>`;
 }
 
 // ---- Onglet Capture -------------------------------------------------------------------------
