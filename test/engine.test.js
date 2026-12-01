@@ -239,3 +239,15 @@ test('sérénité réelle : le déplacement et la marge de Maturité partent de 
   assert.equal(need().M, 22100);
   assert.equal(lotProgress(s.enclos[0], t0, s.settings).serStart[0], -4100);
 });
+
+test('bande des montures : la sérénité saisie compte pour savoir quand elles changent de bande', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 2, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 2, ids: [1] }, t0);       // B3 : -2000 à -1
+  s = act(s, 'setSer', { n: 1, which: 'lo', value: -30 }, t0);     // en réalité toutes entre -30 et -1
+  s = act(s, 'setStep', { n: 1, step: 2, stepStart: t0 }, t0);
+  s = act(s, 'lotRemove', { n: 1, type: 'muldo:Doré', sex: 'M' }, t0 + 100e3);   // +100 de sérénité
+  assert.equal(s.mounts[0].band, 3);                               // passée en B4 (≥ 0)
+});

@@ -30,7 +30,10 @@ const log = (s, now, text) => { s.log.unshift({ ts: now, text }); s.log.length =
 function movedBand(enc, band) {
   if (band == null) return band;
   const s0 = enc.lot.serStart || [BANDS[enc.lot.band].lo, BANDS[enc.lot.band].hi], d = enc.sim.lo.s - s0[0], b = BANDS[band];
-  return bandOf(Math.max(-5000, Math.min(5000, Math.round((b.lo + b.hi) / 2 + d))));
+  // sérénité de départ de la monture : sa bande, resserrée par ce qu'on sait du groupe (valeur saisie)
+  let lo = Math.max(b.lo, s0[0]), hi = Math.min(b.hi, s0[1]);
+  if (lo > hi) { lo = b.lo; hi = b.hi; }
+  return bandOf(Math.max(-5000, Math.min(5000, Math.round((lo + hi) / 2 + d))));
 }
 // Fige l'enclos à l'instant `at` (fin ou annulation d'un lot) : les jauges gardent ce qu'il en reste
 function freezeGauges(enc, at) { settle(enc, at); enc.sim.doneAt = null; delete enc.active; invalidate(enc); }
