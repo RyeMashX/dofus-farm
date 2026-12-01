@@ -64,13 +64,13 @@ export function act(state, type, p = {}, now = Date.now()) {
     case 'advance': {
       const lot = enc.lot; if (!lot) break;
       const at = p.at ?? now;
-      const elapsed = Math.max(0, (at - lot.stepStart) / 1000);
+      const elapsed = Math.max(0, (at - (lot.xpFrom ?? lot.stepStart)) / 1000);
       if (lot.step === 1 || lot.step === 3) {
         const d = xpDrain(enc.xpGauge, elapsed);
         lot.xp += d.consumed; enc.xpGauge = d.level;
       }
       if (lot.step < 3) {
-        lot.step++; lot.stepStart = at;
+        lot.step++; lot.stepStart = at; delete lot.xpFrom;
         if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
         log(s, at, `Enclos ${p.n} : étape ${lot.step}`);
       } else {
@@ -91,8 +91,20 @@ export function act(state, type, p = {}, now = Date.now()) {
       enc.lot = null;
       break;
     }
-    case 'setStep': { if (enc.lot) { enc.lot.step = p.step; enc.lot.stepStart = p.stepStart ?? enc.lot.stepStart; } break; }
-    case 'setXpGauge': enc.xpGauge = Math.max(0, Math.min(200000, p.value)); break;
+    case 'setStep': { if (enc.lot) { if (enc.lot.step !== p.step) delete enc.lot.xpFrom; enc.lot.step = p.step; enc.lot.stepStart = p.stepStart ?? enc.lot.stepStart; } break; }
+    case 'setXpGauge': {
+      // Valeur lue en jeu maintenant. Pendant une étape d'XP, on encaisse d'abord l'XP déjà gagnée depuis
+      // la dernière valeur connue, puis la consommation repart de la nouvelle valeur à partir de maintenant.
+      const v = Math.max(0, Math.min(200000, p.value)), lot = enc.lot;
+      if (lot && (lot.step === 1 || lot.step === 3)) {
+        const from = lot.xpFrom ?? lot.stepStart;
+        lot.xp += xpDrain(enc.xpGauge, Math.max(0, (now - from) / 1000)).consumed;
+        lot.xpFrom = now;
+      }
+      enc.xpGauge = v;
+      log(s, now, `Enclos ${p.n} : jauge XP à ${v}`);
+      break;
+    }
     case 'mate': {
       const a = s.mounts.find(m => m.id === p.aId), b = s.mounts.find(m => m.id === p.bId);
       if (!a || !b) break;

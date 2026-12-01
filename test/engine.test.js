@@ -111,3 +111,21 @@ test('coût d\'un lot à partir des prix', () => {
   assert.ok(Math.abs(c.pts.extrait - (66000 + 160000)) < 10);
   assert.ok(Math.abs(c.total - (22600 + 36000)) < 5);
 });
+
+test('recharge de la jauge XP en cours d\'étape : XP encaissée, consommation repartie de maintenant', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepStatus } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.settings.xpFuel = 'extrait';
+  s.enclos[0].xpGauge = 80000;
+  s.enclos[0].lot = { band: 3, ids: [], step: 1, stepStart: t0, xp: 0, xp0: 0, startedAt: t0 };
+  const t1 = t0 + 3600e3;                       // 1 h plus tard : 3 600 consommés (tier 1)
+  s = act(s, 'setXpGauge', { n: 1, value: 80000 }, t1);
+  const lot = s.enclos[0].lot;
+  assert.ok(Math.abs(lot.xp - 3600) < 1);
+  assert.equal(lot.xpFrom, t1);
+  const st = stepStatus(s.enclos[0], t1, s.settings);
+  assert.ok(Math.abs(st.xp.gaugeNow - 80000) < 1);
+  assert.ok(Math.abs(st.xp.now) < 1);
+});

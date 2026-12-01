@@ -145,15 +145,16 @@ export function stepStatus(enc, now, settings) {
   const readyAt = lot.stepStart + st.dur * 1000;
   const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, st.dur - elapsed) };
   if (st.xp) {
-    const nowXp = xpDrain(enc.xpGauge, elapsed).consumed;
+    const xpT0 = lot.xpFrom ?? lot.stepStart, xel = Math.max(0, (now - xpT0) / 1000);
+    const nowXp = xpDrain(enc.xpGauge, xel).consumed;
     // Référence : la jauge XP de l'enclos vidée entièrement (au-delà, plus aucun gain)
     const refXp = enc.xpGauge, emptyIn = xpTimeFor(enc.xpGauge, enc.xpGauge);
     const base = (lot.xp0 || 0) + (lot.xp || 0);
     const after3 = lot.step === 1 ? stdSecond(settings) : 0; // XP encore à venir à l'étape 3
     out.xp = {
-      now: nowXp, ref: refXp, refAt: lot.stepStart + emptyIn * 1000,
+      now: nowXp, ref: refXp, refAt: xpT0 + emptyIn * 1000,
       levelNow: levelFromXp(base + nowXp + after3), levelRef: levelFromXp(base + refXp + after3),
-      gaugeNow: xpDrain(enc.xpGauge, elapsed).level,
+      gaugeNow: xpDrain(enc.xpGauge, xel).level,
     };
   }
   return out;

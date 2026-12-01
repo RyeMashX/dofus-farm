@@ -197,7 +197,7 @@ function mateForm(a, b, target, opti) {
 function viewEnclos(c) {
   const cards = c.encs.map(e => {
     if (!e.lot) return `<div class="card dim"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge">vide</span></div>
-      <p class="note">Jauge XP : ${fmtInt(e.xpGauge)} <button class="link small" data-act="toggle" data-k="xpg${e.n}">corriger</button></p>${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}</div>`;
+      <p class="note">Jauge XP : ${fmtInt(e.xpGauge)} <button class="link small" data-act="toggle" data-k="xpg${e.n}">mettre à jour</button></p>${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}</div>`;
     return lotView(e, c);
   }).join('');
   return cards + etableCard(c);
@@ -243,8 +243,8 @@ function lotView(e, c) {
     ${frise}
     <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
     ${groupTiles(e.lot.ids)}
-    <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
-    ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
+    <div class="row"><button class="small secondary" data-act="toggle" data-k="xpg${e.n}">Jauge XP rechargée</button><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
+    ${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
 }
 // Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
@@ -276,13 +276,16 @@ function echeances(busy, c) {
       <div class="ech-r ech-ax"><div></div><div class="ech-t0">${ticks.map(t => `<span style="left:${X(t)}">${tickLbl(t)}</span>`).join('')}</div><div></div></div>
       ${rows}</div><div class="ech-leg muted small"><span><i class="lg-b"></i>en cours</span><span><i class="lg-d"></i>prête</span><span><i class="lg-x"></i>XP jusqu'à jauge vide</span></div></div>`;
 }
+// Valeur actuelle de la jauge XP d'un enclos (consommation déduite pendant une étape d'XP)
+const curXp = e => { if (!e.lot) return e.xpGauge; const st = stepStatus(e, Date.now(), S.settings); return st.xp ? st.xp.gaugeNow : e.xpGauge; };
 function xpGaugeForm(e) {
-  return `<div class="form row small"><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">OK</button></div>`;
+  return `<div class="form"><div class="row small"><label>Jauge XP de l'enclos, valeur en jeu maintenant <input class="num" type="number" min="0" max="200000" step="1000" id="xpg" value="${Math.round(curXp(e))}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">Enregistrer</button></div>
+    <p class="note">Après une recharge, tape la valeur affichée sur la jauge de l'enclos. L'XP déjà gagnée est conservée, et le calcul repart de cette valeur.</p></div>`;
 }
 function fixForm(e) {
   const d = new Date(e.lot.stepStart), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return `<div class="form"><div class="row small"><label>Étape <select id="fstep">${[1, 2, 3].map(n => `<option ${n === e.lot.step ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label>commencée à <input type="time" id="fstart" value="${hm}"></label><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label></div>
+    <label>commencée à <input type="time" id="fstart" value="${hm}"></label><label>Jauge XP actuelle <input class="num" type="number" id="xpg" value="${Math.round(curXp(e))}"></label></div>
     <div class="row"><button class="small primary" data-act="fixLot" data-n="${e.n}">Enregistrer</button></div></div>`;
 }
 // Étable en matrice : une ligne par type (image + nom), une colonne par bande de sérénité puis fécondes et stériles.
@@ -694,11 +697,12 @@ function onClick(ev) {
       const step = +$('#fstep').value; const v = $('#fstart').value;
       const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0);
       if (d.getTime() > Date.now() + 60e3) d.setDate(d.getDate() - 1);
+      const xv = +$('#xpg').value, xBefore = Math.round(curXp(S.enclos[n - 1]));
       run('setStep', { n, step, stepStart: d.getTime() });
-      run('setXpGauge', { n, value: +$('#xpg').value });
-      ui.open = null; render(); break;
+      if (xv !== xBefore) run('setXpGauge', { n, value: xv });
+      ui.open = null; render(); done(`Enclos ${n} : corrigé`); break;
     }
-    case 'setXpGauge': run('setXpGauge', { n, value: +$('#xpg').value }); ui.open = null; render(); break;
+    case 'setXpGauge': run('setXpGauge', { n, value: +$('#xpg').value }); ui.open = null; render(); done(`Enclos ${n} : jauge XP mise à jour`); break;
     case 'mate': {
       const f = t.closest('.form');
       const babies = [];
