@@ -427,3 +427,5 @@ table.capt th .small { font-size: 9.5px; }
 .seg-in > button.on b { color: var(--accent-text); }
 .eg-c.hors { border-color: var(--ec); }
 .warnline { margin: 4px 0; font-size: 12px; color: #f08a86; }
+.sp-h { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+.sp-h:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }

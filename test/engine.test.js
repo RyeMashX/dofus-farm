@@ -201,3 +201,25 @@ test('gains réels : jauge hors de sa plage = aucun gain, Maturité gagnée en a
   const m = stepNeeds(e(), 2, 2, t0 + 30000e3).find(n => n.g === 'M');
   assert.equal(m.dose, 10000);                                    // 20 000 − 10 000 (B3 : pas de marge)
 });
+
+test('espèce de la stratégie, retrait en cours d\'étape, enclos sans monture', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { gaugeNow } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  const dd = TYPES_BY_SP.dragodinde[0].key;
+  for (let i = 0; i < 4; i++) s.mounts.push({ id: 10 + i, type: dd, sex: i % 2 ? 'M' : 'F', state: 'fertile', band: 3, loc: 0, xp: 0, level: 1 });
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 3, loc: 0, xp: 0, level: 1 });
+  s.nextId = 20;
+  const lots = chooseLots(s, buildPlan(s), [1]);
+  assert.ok(lots[0].ids.every(id => s.mounts.find(m => m.id === id).type.startsWith('muldo')));
+  // B2 (-4000 à -2001) en étape 2 : Sérénité + déplace de 4 000 ; retirée à mi-chemin (+2 000), elle passe en B3
+  s.mounts.push({ id: 2, type: 'muldo:Doré', sex: 'F', state: 'fertile', band: 1, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 2, band: 1, ids: [2] }, t0);
+  s = act(s, 'setStep', { n: 2, step: 2, stepStart: t0 }, t0);
+  s = act(s, 'lotRemove', { n: 2, type: 'muldo:Doré', sex: 'F' }, t0 + 2000e3);
+  assert.equal(s.mounts.find(m => m.id === 2).band, 2);
+  // plus aucune monture : les jauges ne bougent plus
+  const m0 = gaugeNow(s.enclos[1], 'M', t0 + 2000e3);
+  assert.equal(gaugeNow(s.enclos[1], 'M', t0 + 9000e3), m0);
+});

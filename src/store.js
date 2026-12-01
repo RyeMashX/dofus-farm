@@ -134,7 +134,10 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (!enc.lot) break;
       const m = s.mounts.find(x => enc.lot.ids.includes(x.id) && x.type === p.type && x.sex === p.sex);
       if (!m) break;
-      m.loc = 0; enc.lot.ids = enc.lot.ids.filter(id => id !== m.id);
+      // sa sérénité a bougé avec le groupe : on décale sa bande d'autant (ses gains, eux, ne sont pas suivis)
+      settle(enc, now);
+      if (m.band != null) { const b = BANDS[m.band], d = enc.sim.lo.s - BANDS[enc.lot.band].lo; m.band = bandOf(Math.max(-5000, Math.min(5000, Math.round((b.lo + b.hi) / 2 + d)))); }
+      m.loc = 0; enc.lot.ids = enc.lot.ids.filter(id => id !== m.id); invalidate(enc);
       log(s, now, `Enclos ${p.n} : ${TYPES[m.type].name} ${m.sex === 'M' ? '♂' : '♀'} remis à l'étable`);
       break;
     }

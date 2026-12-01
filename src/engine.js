@@ -153,7 +153,7 @@ export function activeSet(enc) {
 }
 export const xpActive = enc => activeSet(enc).includes('XP');
 export function activeGauges(enc) {
-  if (!enc.lot) return [];
+  if (!enc.lot || !enc.lot.ids.length) return [];          // sans monture, rien ne consomme
   return activeSet(enc).filter(g => g !== 'XP');
 }
 const inZone = (g, v) => v >= ZONES[g][0] && v <= ZONES[g][1];
@@ -425,7 +425,8 @@ export function buildPlan(state) {
 // ---- Choix des lots -------------------------------------------------------------------------
 // Pour chaque enclos vide : la bande de sérénité qui couvre le plus de besoins prioritaires.
 export function chooseLots(state, plan, enclosNs) {
-  const pool = state.mounts.filter(m => m.state === 'fertile' && !m.loc && m.band != null);
+  // espèce de la stratégie uniquement : le panachage se fait à la main dans l'enclos
+  const pool = state.mounts.filter(m => m.state === 'fertile' && !m.loc && m.band != null && TYPES[m.type]?.sp === plan.sp);
   const used = new Set();
   const needLeft = { ...plan.fromEtable };
   const sexAhead = {};

@@ -321,14 +321,15 @@ function lotEdit(e) {
   const ids = new Set(e.lot.ids), inLot = {}, inEt = {};
   for (const m of S.mounts) {
     if (ids.has(m.id)) (inLot[m.type + '|' + m.sex] ||= { type: m.type, sex: m.sex, n: 0 }).n++;
-    else if (!m.loc && m.state === 'fertile' && TYPES[m.type]?.sp === S.settings.species) (inEt[`${m.type}|${m.sex}|${m.band ?? ''}`] ||= { type: m.type, sex: m.sex, band: m.band, n: 0 }).n++;
+    else if (!m.loc && m.state === 'fertile' && TYPES[m.type]) (inEt[`${m.type}|${m.sex}|${m.band ?? ''}`] ||= { type: m.type, sex: m.sex, band: m.band, n: 0 }).n++;
   }
   const full = e.lot.ids.length >= 10, b0 = e.lot.band;
   const rm = Object.values(inLot).map(g => mtile(g.type, `${sexN(g.n, g.sex)}<button class="small secondary" data-act="lotRemove" data-n="${e.n}" data-type="${g.type}" data-sex="${g.sex}" title="Remettre une monture dans l'étable">Retirer</button>`)).join('');
-  const tileEt = g => mtile(g.type, `${sexN(g.n, g.sex)}<button class="small secondary" data-act="lotAdd" data-n="${e.n}" data-type="${g.type}" data-sex="${g.sex}" data-band="${g.band ?? ''}" ${full ? 'disabled' : ''}>Ajouter</button>`, g.band === b0 ? '' : 'dim', '', g.band == null ? 'sérénité ?' : `B${g.band + 1}${g.band === b0 ? '' : ' · autre bande'}`);
+  const tileEt = g => mtile(g.type, `${sexN(g.n, g.sex)}<button class="small secondary" data-act="lotAdd" data-n="${e.n}" data-type="${g.type}" data-sex="${g.sex}" data-band="${g.band ?? ''}" ${full ? 'disabled' : ''}>Ajouter</button>`, g.band === b0 ? '' : 'dim', '', g.band == null ? 'sérénité ?' : `${isF(g) ? '' : SPECIES[TYPES[g.type].sp].label + ' · '}B${g.band + 1}${g.band === b0 ? '' : ' · autre bande'}`);
   const all = Object.values(inEt).sort((a, b) => (a.band ?? 9) - (b.band ?? 9) || a.type.localeCompare(b.type));
-  const same = all.filter(g => g.band === b0), other = all.filter(g => g.band !== b0);
-  const et = same.map(tileEt).join('') + (other.length ? `<details class="det"><summary>Autres bandes de sérénité · ${other.reduce((n, g) => n + g.n, 0)}</summary><div class="tiles wide">${other.map(tileEt).join('')}</div></details>` : '');
+  const focus = S.settings.species, isF = g => TYPES[g.type].sp === focus;
+  const same = all.filter(g => g.band === b0 && isF(g)), other = all.filter(g => !(g.band === b0 && isF(g)));
+  const et = same.map(tileEt).join('') + (other.length ? `<details class="det"><summary>Autres bandes et autres espèces · ${other.reduce((n, g) => n + g.n, 0)}</summary><div class="tiles wide">${other.map(tileEt).join('')}</div></details>` : '');
   return `<div class="sec-h">Dans l'enclos · ${e.lot.ids.length}/10</div><div class="tiles wide">${rm || '<p class="note">Aucune monture.</p>'}</div>
     <div class="sec-h">Dans l'étable${full ? ' · enclos plein' : ''}</div><div class="tiles wide">${et || '<p class="note">Aucune monture fertile dans l\'étable.</p>'}</div>`;
 }
@@ -341,7 +342,16 @@ function xpGaugeForm(e) {
 // Étable en matrice : une ligne par type (image + nom), une colonne par bande de sérénité puis fécondes et stériles.
 // Chaque case : ♀ en haut, ♂ en bas ; le fond s'intensifie avec le nombre.
 function etableCard(c) {
-  const sp = S.settings.species;
+  // Toutes les espèces présentes : l'espèce de la stratégie d'abord, puis les autres
+  const focus = S.settings.species;
+  const sps = Object.keys(SPECIES).filter(sp => sp === focus || S.mounts.some(m => !m.loc && TYPES[m.type]?.sp === sp))
+    .sort((a, b) => (a === focus ? -1 : b === focus ? 1 : 0));
+  const total = S.mounts.filter(m => !m.loc).length;
+  const multi = sps.length > 1;
+  return `<div class="card"><div class="title"><h2 style="white-space:nowrap">Étable${multi ? ` <span class="muted small" style="font-weight:500">${total}</span>` : ` · ${SPECIES[focus].plural}`}</h2><button class="small ${ui.open === 'addm' ? 'primary' : 'secondary'}" data-act="toggle" data-k="addm">${ui.open === 'addm' ? 'Terminer' : 'Modifier'}</button></div>
+    ${sps.map(sp => etMatrix(sp, multi, sp === focus)).join('')}${ui.open === 'addm' ? etableEdit() : ''}</div>`;
+}
+function etMatrix(sp, multi, isFocus) {
   const all = S.mounts.filter(m => !m.loc && TYPES[m.type]?.sp === sp);
   const unk = all.some(m => m.state === 'fertile' && m.band == null);
   const cols = [...BANDS.map(b => ({ id: 'b' + b.id, h: 'B' + (b.id + 1), t: bandLabel(b.id), f: m => m.state === 'fertile' && m.band === b.id })),
@@ -369,18 +379,20 @@ function etableCard(c) {
   };
   const foot = `<div class="eg-sep"></div><div class="eg-r eg-f"><div class="eg-t"><span class="nm">Total</span></div>${cols.map(col => cell(all.filter(col.f), col, 'f')).join('')}${cell(all, { t: 'Total' }, 's')}</div>`;
   const n = cnt(all);
-  return `<div class="card"><div class="title"><h2 style="white-space:nowrap">Étable · ${SPECIES[sp].plural} <span class="muted small" style="font-weight:500">${all.length} · <span class="sex-F">${n.F} ♀</span> <span class="sex-M">${n.M} ♂</span></span></h2><button class="small ${ui.open === 'addm' ? 'primary' : 'secondary'}" data-act="toggle" data-k="addm">${ui.open === 'addm' ? 'Terminer' : 'Modifier'}</button></div>
-    ${types.length ? `<div class="eg" style="${grid}">${head}${types.map(row).join('')}${foot}</div>
-` : '<p class="note">Étable vide.</p>'}${ui.open === 'addm' ? etableEdit() : ''}</div>`;
+  const count = `${all.length} · <span class="sex-F">${n.F} ♀</span> <span class="sex-M">${n.M} ♂</span>`;
+  return `${multi ? `<div class="sp-h"><b>${SPECIES[sp].plural}</b><span class="muted small">${count}</span>${isFocus ? '<span class="badge info">stratégie</span>' : ''}</div>` : `<div class="muted small" style="margin-top:-4px">${count}</div>`}
+    ${types.length ? `<div class="eg" style="${grid}">${head}${types.map(row).join('')}${foot}</div>` : '<p class="note">Aucune monture.</p>'}`;
 }
 // Modifier l'étable : retirer des montures (une à la fois) ou en créer de nouvelles
 function etableEdit() {
-  const sp = S.settings.species, groups = {};
-  for (const m of S.mounts) if (!m.loc && TYPES[m.type]?.sp === sp)
+  const f0 = ui.newM ||= { sex: 'M', state: 'fertile' };
+  const sp = f0.sp || S.settings.species, groups = {};
+  for (const m of S.mounts) if (!m.loc)
     (groups[`${m.state}|${m.type}|${m.sex}|${m.band ?? ''}`] ||= { state: m.state, type: m.type, sex: m.sex, band: m.band ?? null, n: 0, lv: [] }).n++, groups[`${m.state}|${m.type}|${m.sex}|${m.band ?? ''}`].lv.push(m.level || 1);
   const ST = [['fertile', 'Fertiles'], ['feconde', 'Fécondes'], ['sterile', 'Stériles']];
   const sec = ([st, lbl]) => {
-    const gs = Object.values(groups).filter(g => g.state === st).sort((a, b) => (a.band ?? 9) - (b.band ?? 9) || a.type.localeCompare(b.type) || a.sex.localeCompare(b.sex));
+    const focus = S.settings.species, spo = k => TYPES[k].sp === focus ? 0 : 1;
+    const gs = Object.values(groups).filter(g => g.state === st).sort((a, b) => spo(a.type) - spo(b.type) || TYPES[a.type].sp.localeCompare(TYPES[b.type].sp) || (a.band ?? 9) - (b.band ?? 9) || a.type.localeCompare(b.type) || a.sex.localeCompare(b.sex));
     if (!gs.length) return '';
     const n = gs.reduce((t, g) => t + g.n, 0);
     return `<details class="det"${st === 'fertile' ? ' open' : ''}><summary>${lbl} · ${n}</summary><div class="tiles wide">${gs.map(g => mtile(g.type,
@@ -390,7 +402,7 @@ function etableEdit() {
   const seg = (id, opts, sel) => `<span class="fg seg-in" data-seg="${id}">${opts.map(([v, l]) => `<button type="button" class="${v === sel ? 'on' : ''}" data-act="segPick" data-seg="${id}" data-v="${v}">${l}</button>`).join('')}</span>`;
   const f = ui.newM ||= { sex: 'M', state: 'fertile' };
   const create = `<div class="form"><div class="sec-h" style="margin:0 0 6px">Créer des montures</div>
-    <div class="row small"><select id="amg" title="Génération"><option value="">toutes gen</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<option value="${g}" ${f.gen === g ? 'selected' : ''}>gen ${g}</option>`).join('')}</select>
+    <div class="row small"><select id="amsp" title="Espèce">${Object.entries(SPECIES).map(([k, x]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${x.plural}</option>`).join('')}</select><select id="amg" title="Génération"><option value="">toutes gen</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<option value="${g}" ${f.gen === g ? 'selected' : ''}>gen ${g}</option>`).join('')}</select>
       <select id="amt" title="Type">${TYPES_BY_SP[sp].filter(t => !f.gen || t.gen === f.gen).map(t => `<option value="${t.key}" ${f.type === t.key ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
     <div class="row small">${seg('sex', [['M', '<b class="sex-M">♂</b>'], ['F', '<b class="sex-F">♀</b>']], f.sex)}${seg('state', [['fertile', 'fertile'], ['feconde', 'féconde'], ['sterile', 'stérile']], f.state)}</div>
     <div class="row small"><select id="amb">${bandOptions(f.band ?? null)}</select><label>niv <input class="num tiny" type="number" id="aml" value="${f.level || 1}" min="1" max="200"></label><label>quantité <input class="num tiny" type="number" id="amn" value="1" min="1" max="50"></label><button class="small primary" data-act="addMount">Créer</button></div>
@@ -681,7 +693,7 @@ function viewSettings() {
   const s = S.settings, sp = s.species;
   const std = stdLot(s);
   return `<div class="card"><h2>Réglages</h2>
-    <div class="row"><label>Espèce travaillée <select id="s-species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${v.plural}</option>`).join('')}</select></label></div>
+    <div class="row"><label title="Les tâches et la stratégie ne portent que sur cette espèce ; l'étable et le scan montrent toutes les espèces">Espèce de la stratégie <select id="s-species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${v.plural}</option>`).join('')}</select></label></div>
     <div class="row"><label>Enclos débloqués <select id="s-enclos">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === s.enclosCount ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <span class="muted small">niveaux 1, 40, 80, 120, 160, 200</span></div>
     <div class="row"><label>Horizon des cibles <select id="s-horizon">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
@@ -877,6 +889,7 @@ function onClick(ev) {
 function onChange(ev) {
   if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
   // Création de montures : la génération filtre les types, le type choisi fixe la génération
+  if (ev.target.id === 'amsp') { const f = (ui.newM ||= { sex: 'M', state: 'fertile' }); f.sp = ev.target.value; f.type = null; f.gen = null; render(); }
   if (ev.target.id === 'amg') { const f = (ui.newM ||= { sex: 'M', state: 'fertile' }); f.gen = ev.target.value ? +ev.target.value : null; if (f.type && f.gen && TYPES[f.type].gen !== f.gen) f.type = null; render(); }
   if (ev.target.id === 'amt') { const f = (ui.newM ||= { sex: 'M', state: 'fertile' }); f.type = ev.target.value; f.gen = TYPES[f.type].gen; render(); }
   if (ev.target.id === 'ed-add' && ev.target.value && ui.scan) {
