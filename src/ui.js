@@ -7,6 +7,7 @@ import {
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, describeRow } from './scan.js';
 import * as cap from './capture.js';
+import { mountImg } from './icons.js';
 
 let S = load();
 const undoStack = [];
@@ -24,6 +25,8 @@ function run(type, payload, at) {
 // ---- Petits rendus réutilisables ---------------------------------------------------------
 const sexIcon = s => `<span class="sex-${s}">${s === 'M' ? '♂' : '♀'}</span>`;
 const tname = k => esc(TYPES[k]?.name ?? k);
+const ico = k => { const src = mountImg(k); return src ? `<img class="ico" alt="" loading="lazy" src="${src}">` : '<span class="ico"></span>'; };
+const tico = k => `<span class="tn">${ico(k)}${tname(k)}</span>`;
 const pct = p => `${Math.round(p * 100)} %`;
 const kamas = n => `${fmtInt(n)} kamas`;
 const gChip = g => {
@@ -46,7 +49,7 @@ function stepInstr(enc, fromStep, toStep, refillFrom) {
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
 const filterHint = band => `<span class="muted small">Filtre sérénité : de ${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span>`;
-const groupList = (ids) => `<ul class="plain">${summarize(S, ids).map(g => `<li>${g.n} × ${tname(g.type)} ${sexIcon(g.sex)} <span class="muted small">gen ${g.gen}</span></li>`).join('')}</ul>`;
+const groupList = (ids) => `<ul class="plain">${summarize(S, ids).map(g => `<li>${g.n} × ${tico(g.type)} ${sexIcon(g.sex)} <span class="muted small">gen ${g.gen}</span></li>`).join('')}</ul>`;
 const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
   .map(t => `<option value="${t.key}" ${sel === t.key ? 'selected' : ''}>gen ${t.gen} · ${esc(t.name)}</option>`).join('');
@@ -130,8 +133,8 @@ function lotCard(l, c) {
 function coupleBlock(cp, i, c) {
   const key = 'mate' + cp.a.id + '-' + cp.b.id;
   const open = ui.open === key;
-  return `<div class="couple"><div>${tname(cp.a.type)} ${sexIcon(cp.a.sex)} <span class="muted small">niv ${cp.a.level}</span> × ${tname(cp.b.type)} ${sexIcon(cp.b.sex)} <span class="muted small">niv ${cp.b.level}</span><br>
-    → <b>${tname(cp.target)}</b> <span class="muted small">gen ${cp.gen}</span></div>
+  return `<div class="couple"><div>${tico(cp.a.type)} ${sexIcon(cp.a.sex)} <span class="muted small">niv ${cp.a.level}</span> × ${tico(cp.b.type)} ${sexIcon(cp.b.sex)} <span class="muted small">niv ${cp.b.level}</span><br>
+    → <b>${tico(cp.target)}</b> <span class="muted small">gen ${cp.gen}</span></div>
     <div style="text-align:right"><span class="pct">${pct(cp.use ? cp.p1 : cp.p0)}</span><br><span class="small ${cp.use ? 'sex-M' : 'muted'}">${cp.use ? 'avec Optimakina' : 'sans Optimakina'}</span></div></div>
     <p class="note">${cp.p0 >= 1 ? 'Déjà 100 % : pas d\'Optimakina.' : `${cp.use ? esc(cp.optiName) + ' conseillée' : 'Pas d\'Optimakina'} : ${kamas(cp.price)} ${cp.use ? '<' : '≥'} +${Math.round(cp.dp * 100)} % × ${kamas(cp.redo)} (refaire un ${tname(cp.target)} en cas d'échec) = ${kamas(cp.saving)}.`}</p>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
@@ -256,29 +259,54 @@ function filterCard(step, prev, idx, total) {
     <div class="flt-s flt-fold"><span class="h">Replier</span><span class="muted small">${fold}</span></div>
     <div class="flt-s"><span class="h">Lu</span><span class="muted small">${step.kind === 'enclos' ? 'Sexe, Sérénité, Statistiques, Couleurs' : 'Sexe, Sérénité, Couleurs'} doivent être sur la capture</span></div></div>`;
 }
+// Lecture d'une étape : captures fusionnées, puis correction manuelle éventuelle des quantités
+function stepParsed(sc, cur) {
+  const p = mergeParsed(sc.pending[cur.id] || []);
+  const man = sc.manual?.[cur.id];
+  if (man) { p.couleurs = { ...man }; if (!p.seen.includes('couleurs')) p.seen.push('couleurs'); p.manual = true; }
+  return p;
+}
 function scanStep(sc, cur) {
   const pend = sc.pending[cur.id] || [];
-  const parsed = mergeParsed(pend);
+  const parsed = stepParsed(sc, cur);
   const chk = checkStep(cur, parsed);
-  const state = pend.length ? chk.state : 'wait';
+  const any = pend.length || parsed.manual;
+  const state = any ? chk.state : 'wait';
   const filters = filterCard(cur, sc.idx > 0 ? sc.steps[sc.idx - 1] : null, sc.idx, sc.steps.length);
   const icon = { ok: '✓', wait: '…', bad: '✗' };
-  const title = !pend.length ? 'Enregistré : rien pour l\'instant' : { ok: 'Enregistré : tout est lu', wait: 'Enregistré : à compléter', bad: 'Enregistré : à corriger' }[state];
+  const title = !any ? 'Enregistré : rien pour l\'instant' : { ok: 'Enregistré : tout est lu', wait: 'Enregistré : à compléter', bad: 'Enregistré : à corriger' }[state];
   const filterItems = chk.items.filter(it => it.k !== 'Montures');
   const mont = chk.items.find(it => it.k === 'Montures');
-  const colors = Object.entries(parsed.couleurs).sort((a, b) => b[1] - a[1] || tname(a[0]).localeCompare(tname(b[0])));
+  const colors = Object.entries(parsed.couleurs).sort((a, b) => b[1] - a[1] || (TYPES[a[0]]?.gen ?? 0) - (TYPES[b[0]]?.gen ?? 0) || tname(a[0]).localeCompare(tname(b[0])));
+  const tag = parsed.manual ? '<span class="tag faire">corrigé à la main</span>' : any ? `<span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span>` : '';
+  const montures = sc.edit
+    ? editForm(colors)
+    : (colors.length ? `<div class="cases mts">${colors.map(([k, v]) => `<div class="case mt${v ? '' : ' vide'}" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${v}</span></div>`).join('')}</div>
+        <div class="row small"><span class="muted">Total</span><b>${chk.colorTotal}</b></div>`
+      : '<p class="muted small">Aucune ligne de la section Couleurs lue pour l\'instant.</p>');
+  const buttons = sc.edit
+    ? '<button class="primary small" data-act="editSave">Valider</button><button class="secondary small" data-act="editClose">Fermer</button>'
+    : `${any && state === 'ok' ? '<button class="primary small" data-act="scanValidate">Valider · étape suivante</button>' : any ? '<button class="secondary small" data-act="scanValidate" title="Enregistrer malgré tout ce qui a été lu">Valider quand même</button>' : ''}
+       <button class="secondary small" data-act="editOpen">${parsed.manual || colors.length ? 'Modifier' : 'Saisir à la main'}</button>${any ? '<button class="link small" data-act="scanRedo">tout refaire</button>' : ''}`;
   return filters + `<div class="lect ${state === 'ok' ? 'ok-bloc' : state === 'bad' ? 'bad-bloc' : ''}">
-    <div class="row"><h3>${title}</h3><span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span><div class="spacer"></div>${pend.length ? '<button class="link small" data-act="scanRedo">tout refaire</button>' : ''}</div>
+    <div class="row"><h3>${title}</h3><div class="spacer"></div>${tag}</div>
     <div class="sub">Filtres</div>
     <ul class="plain chk">${filterItems.map(it => `<li class="${it.s}"><b>${icon[it.s]}</b> <span class="k">${it.k}</span> <span class="small">${esc(it.t)}</span></li>`).join('')}</ul>
     <div class="sub">Montures <span class="muted small ${mont.s}">${esc(mont.t)}</span></div>
-    ${colors.length ? `<table class="grid mont">${colors.map(([k, v]) => `<tr class="${v ? '' : 'zero'}"><td>${tname(k)}</td><td class="r"><b>${v}</b></td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td class="r"><b>${chk.colorTotal}</b></td></tr></table>` : '<p class="muted small">Aucune ligne de la section Couleurs lue pour l\'instant.</p>'}
-    ${state === 'wait' && pend.length ? '<p class="warn small">Fais défiler le panneau dans le jeu et clique sur Scanner : chaque capture complète la précédente.</p>' : ''}
+    ${montures}
+    ${state === 'wait' && pend.length && !sc.edit ? '<p class="warn small">Fais défiler le panneau dans le jeu et clique sur Scanner : chaque capture complète la précédente.</p>' : ''}
     ${chk.warns.filter(w => !/illisibles/.test(w)).map(e => `<p class="muted small">${esc(e)}</p>`).join('')}
-    ${pend.length ? `<div class="row">${state === 'ok' ? '<button class="primary small" data-act="scanValidate">Valider · étape suivante</button>' : '<button class="secondary small" data-act="scanValidate" title="Enregistrer malgré tout ce qui a été lu">Valider quand même</button>'}</div>` : ''}
-    ${sc.preview ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px"></details>` : ''}
+    <div class="row">${buttons}</div>
+    ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px"></details>` : ''}
   </div>` + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
+}
+// Mode modifier : une ligne par type, cartouche à gauche, quantité à droite (comme l'outil de craft)
+function editForm(colors) {
+  const sp = S.settings.species;
+  const present = new Set(colors.map(([k]) => k));
+  const rows = colors.length ? colors : TYPES_BY_SP[sp].filter(t => t.gen === 1).map(t => [t.key, 0]);
+  return `<div class="edl">${rows.map(([k, v]) => `<label class="edl-l">${ico(k)}<span class="lib">${tname(k)}</span><input class="num" inputmode="numeric" data-ed="${k}" value="${v}"></label>`).join('')}</div>
+    <div class="row small"><select id="ed-add"><option value="">+ ajouter un type…</option>${TYPES_BY_SP[sp].filter(t => !present.has(t.key)).map(t => `<option value="${t.key}">gen ${t.gen} · ${esc(t.name)}</option>`).join('')}</select></div>`;
 }
 function stepShort(s) {
   if (s.kind === 'enclos') return `Enclos ${s.enclos}`;
@@ -331,7 +359,7 @@ function viewLignees(c) {
     if (n.etable) tags.push(`<span class="badge">${n.etable} en étable</span>`);
     if (n.jobs > 1e-6) tags.push(`<span class="badge acc">à faire naître : ${Math.ceil(n.jobs - 1e-6)} (≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} essais)</span>`);
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
-    const line = `<span class="node"><b>${tname(n.k)}</b><span class="muted small">gen ${t.gen}</span>${tags.join('')}</span>`;
+    const line = `<span class="node"><b>${tico(n.k)}</b><span class="muted small">gen ${t.gen}</span>${tags.join('')}</span>`;
     if (!n.children.length) return `<div class="${top ? '' : 'tree'}">${line}</div>`;
     return `<details ${top ? '' : 'open'} class="${top ? '' : 'tree'}"><summary>${line}</summary>${n.children.map(ch => nodeHtml(ch, false)).join('')}</details>`;
   };
@@ -558,12 +586,20 @@ function onClick(ev) {
       ui.view = 'scan'; render(); break;
     }
     case 'scanAbort': ui.scan = null; render(); break;
-    case 'scanGoto': ui.scan.idx = +t.dataset.i; ui.scan.compare = false; render(); break;
+    case 'scanGoto': ui.scan.idx = +t.dataset.i; ui.scan.compare = false; ui.scan.edit = false; render(); break;
     case 'scanShot': if (!ui.scan.busy) { try { scanImage(cap.crop(cap.grab(), cap.getZone())); } catch (e) { alert(e.message); } } break;
-    case 'scanRedo': delete ui.scan.pending[ui.scan.steps[ui.scan.idx].id]; ui.scan.preview = null; render(); break;
+    case 'scanRedo': { const id = ui.scan.steps[ui.scan.idx].id; delete ui.scan.pending[id]; if (ui.scan.manual) delete ui.scan.manual[id]; ui.scan.preview = null; ui.scan.edit = false; render(); break; }
+    case 'editOpen': ui.scan.edit = true; render(); break;
+    case 'editClose': ui.scan.edit = false; render(); break;
+    case 'editSave': {
+      const sc = ui.scan, id = sc.steps[sc.idx].id, vals = {};
+      for (const i of root.querySelectorAll('[data-ed]')) vals[i.dataset.ed] = Math.max(0, parseInt(i.value, 10) || 0);
+      (sc.manual ||= {})[id] = vals; sc.edit = false; render(); break;
+    }
     case 'scanValidate': {
       const sc = ui.scan, cur = sc.steps[sc.idx];
-      sc.results[cur.id] = mergeParsed(sc.pending[cur.id]);
+      sc.results[cur.id] = stepParsed(sc, cur);
+      sc.edit = false;
       sc.preview = null;
       const next = sc.steps.findIndex((s, i) => i > sc.idx && !sc.results[s.id]);
       if (next >= 0) sc.idx = next; else sc.compare = true;
@@ -623,13 +659,18 @@ function onClick(ev) {
 }
 function onChange(ev) {
   if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
+  if (ev.target.id === 'ed-add' && ev.target.value && ui.scan) {
+    const sc = ui.scan, id = sc.steps[sc.idx].id, vals = {};
+    for (const i of root.querySelectorAll('[data-ed]')) vals[i.dataset.ed] = Math.max(0, parseInt(i.value, 10) || 0);
+    vals[ev.target.value] = 0; (sc.manual ||= {})[id] = vals; render();
+  }
   if (ev.target.id === 'import') {
     const f = ev.target.files[0]; if (!f) return;
     f.text().then(txt => { try { undoStack.push(S); S = migrate(JSON.parse(txt)); save(S); render(); } catch (e) { alert('Fichier illisible : ' + e.message); } });
   }
 }
 function onPaste(ev) {
-  if (!ui.scan || ui.scan.compare || ui.view !== 'scan') return;
+  if (!ui.scan || ui.scan.compare || ui.scan.edit || ui.view !== 'scan') return;
   const item = [...(ev.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
   if (!item) return;
   ev.preventDefault();

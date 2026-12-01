@@ -149,3 +149,24 @@ ul.chk li.ok b { color: var(--sc); } ul.chk li.wait b, ul.chk li.wait .small { c
 table.grid.mont td { padding: 2px 6px; } table.grid.mont td.r { text-align: right; width: 60px; }
 table.grid.mont tr.zero td { color: var(--muted); } table.grid.mont tr.tot td { border-top: 1px solid var(--line); }
 details.more summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+/* Cases de lecture (format de l'outil de craft) avec l'image de la monture */
+img.ico, span.ico { display: inline-block; width: 22px; height: 22px; vertical-align: middle; object-fit: contain; }
+.tn { display: inline-flex; align-items: center; gap: 4px; }
+.tn .ico { width: 20px; height: 20px; }
+.cases { display: grid; gap: 6px; margin: 8px 0; }
+.cases.mts { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.case { background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px 6px; overflow: hidden; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; }
+.case.vide { background: transparent; border-style: dashed; border-color: #2e313a; }
+.case .hd { align-self: stretch; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.case .hd .ico { width: 30px; height: 30px; flex: none; }
+.case .lib { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 700; letter-spacing: .03em; color: var(--accent-text); background: var(--accent); border-radius: 4px; padding: 1px 6px; }
+.case .val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.case.vide .lib { background: #2a2d35; color: var(--muted); } .case.vide .val { color: var(--muted); }
+/* Mode modifier : une ligne par type */
+.edl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 8px 0; }
+.edl-l { display: flex; align-items: center; gap: 8px; background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 4px 8px; }
+.edl-l .ico { width: 26px; height: 26px; flex: none; }
+.edl-l .lib { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; color: var(--accent-text); background: var(--accent); border-radius: 4px; padding: 2px 6px; }
+.edl-l input { flex: 1; min-width: 50px; width: 100%; text-align: right; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; background: transparent; border: 1px solid transparent; padding: 4px 6px; }
+.edl-l input:focus { outline: none; border-color: var(--accent); background: #15171b; }

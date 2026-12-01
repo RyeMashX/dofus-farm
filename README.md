@@ -26,6 +26,7 @@ Page : `index.html` (modules ES, aucun build). Hébergée sur GitHub Pages. Donn
 ## Sources et limites
 
 - Recettes : dofuspourlesnoobs.com (dragodindes, volkornes ; muldos gen 3, 5, 7 et 9 relevés sur captures). Bicolores déduits : « A et B » = A + B.
+- Images des montures : DofusDB (items de type monture, `src/icons.js`, 306 types sur 306).
 - Mécanique : guide de l'éleveur de dofuspourlesnoobs.com (jauges de 200 000 depuis la 3.7, tiers, seuils, Optimakina +20 % confirmé en jeu).
 - Courbe d'XP des montures : XP par niveau = a·L^k, calée sur les valeurs exactes des niveaux 100 (172 668) et 200 (867 582) ; elle suit le graphique « XP par niveau » de DPLN à quelques % près. Saisir le niveau affiché en jeu à la sortie d'un lot remplace l'estimation.
 - Le résultat d'un échec (quel bébé naît) n'est pas modélisé : on saisit le bébé obtenu.
