@@ -251,3 +251,19 @@ test('bande des montures : la sérénité saisie compte pour savoir quand elles 
   s = act(s, 'lotRemove', { n: 1, type: 'muldo:Doré', sex: 'M' }, t0 + 100e3);   // +100 de sérénité
   assert.equal(s.mounts[0].band, 3);                               // passée en B4 (≥ 0)
 });
+
+test('niveau d\'éleveur : enclos et filets disponibles ; pénibilité dans la règle de l\'Optimakina', async () => {
+  const { enclosFromLevel } = await import('../src/data.js');
+  const { bestNet, netsFor } = await import('../src/engine.js');
+  assert.equal(enclosFromLevel(100), 3);
+  assert.equal(enclosFromLevel(200), 6);
+  const s = { breederLevel: 100, prices: {} };
+  assert.deepEqual(netsFor(s, 'muldo').filter(n => n.ok).map(n => n.k), ['universel', 'multi']);
+  assert.equal(bestNet({ ...s, net: 'multi' }, 'muldo').perMount, 6581 / 2);
+  assert.equal(bestNet({ ...s, breederLevel: 200, net: 'multiRenf' }, 'muldo').mounts, 8);
+  // sans pénibilité, l'Optimakina ne vaut pas le coup ; avec +100 %, oui
+  const base = { gen: 2, L1: 96, L2: 96, parentsValue: 10000, fert: 0 };
+  const no = optiChoice({ ...base, price: 5000 }), yes = optiChoice({ ...base, price: 5000, markup: 100 });
+  assert.equal(no.use, false);
+  assert.equal(yes.use, true);
+});

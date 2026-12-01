@@ -1,8 +1,8 @@
 // Interface : rendu des onglets et actions. Tout l'état vit dans `S` (store.js), sauvegardé dans le navigateur.
-import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
+import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -629,7 +629,7 @@ function viewCapture(c) {
   const sum = `<div class="card"><h2>À capturer</h2>
     <p class="note">Pour les cibles des générations ${p.g0 ?? '-'} à ${(p.g0 ?? 0) + p.H - 1}, en comptant les échecs prévus. À droite, le nombre à capturer par sexe : le partage rééquilibre ta réserve.</p>
     <div class="tiles">${needs.map(n => mtile(n.k, n.need ? `${sexN(n.nF, 'F')}${sexN(n.nM, 'M')}` : '<span class="ok small">✓</span>', n.need ? '' : 'dim', '', `${n.have} en réserve`)).join('')}</div>
-    <p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / 2)}</b> filets multiplicateurs.</p></div>`;
+    <p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / bestNet(S.settings, sp).mounts)}</b> × ${esc(bestNet(S.settings, sp).label)}.</p></div>`;
   const scanCard = `<div class="card"><h2>Après une session de capture</h2><p class="note">Le plus simple : scanne la réserve de l'étable (12 captures du panneau de filtres). L'outil se met à jour tout seul.</p><div class="row"><button class="primary small" data-act="scanStart" data-mode="reserve">Scanner la réserve · 12</button></div></div>`;
   const form = `<div class="card"><h2>Saisie manuelle (secours)</h2>
     <p class="note">Dans l'étable : filtre Type ${esc(SPECIES[sp].label)} et Génération 1, puis le filtre Sérénité bande par bande. Compte chaque couleur et chaque sexe, et note-les dans la colonne de la bande.</p>
@@ -639,7 +639,7 @@ function viewCapture(c) {
   return sum + scanCard + form;
 }
 
-const pricesMissing = () => { const p = S.settings.prices || {}; return !(p.filets?.[S.settings.species] > 0) || !p.extrait || !(p[S.settings.xpFuel] > 0); };
+const pricesMissing = () => { const p = S.settings.prices || {}; return !bestNet(S.settings, S.settings.species).price || !p.extrait || !(p[S.settings.xpFuel] > 0); };
 
 // ---- Onglet Fécondation ------------------------------------------------------------------
 function viewFecondation(c) {
@@ -710,21 +710,25 @@ function viewSettings() {
   const std = stdLot(s);
   return `<div class="card"><h2>Réglages</h2>
     <div class="row"><label title="Les tâches et la stratégie ne portent que sur cette espèce ; l'étable et le scan montrent toutes les espèces">Espèce de la stratégie <select id="s-species">${Object.entries(SPECIES).map(([k, v]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${v.plural}</option>`).join('')}</select></label></div>
-    <div class="row"><label>Enclos débloqués <select id="s-enclos">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === s.enclosCount ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <span class="muted small">niveaux 1, 40, 80, 120, 160, 200</span></div>
+    <div class="row"><label>Niveau d'éleveur <input class="num" type="number" min="1" max="200" id="s-level" value="${s.breederLevel ?? 100}"></label>
+      <span class="muted small">${enclosFromLevel(s.breederLevel ?? 100)} enclos · filets : ${NETS.filter(n => (s.breederLevel ?? 100) >= n.level).map(n => n.label.replace('Filet de capture ', 'filet ').replace('Filet ', '').toLowerCase()).join(', ')}</span></div>
     <div class="row"><label>Horizon des cibles <select id="s-horizon">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
     <div class="row"><label>Carburant de la jauge XP <select id="s-xpfuel">${Object.entries(FUELS).map(([k, f]) => `<option value="${k}" ${k === s.xpFuel ? 'selected' : ''}>${f.label} (jusqu'à ${fmtInt(f.cap)})</option>`).join('')}</select></label></div>
     <p class="note">Avec ce carburant, un lot sort au niveau ${std.level} environ (${fmtInt(std.xp)} XP : jauge vidée aux étapes 1 et 3). Courbe d'XP recalée sur les valeurs exactes des niveaux 100 et 200 et sur le graphique de DPLN.</p>
     <h3>Prix (kamas)</h3>
-    <table class="grid"><tr><th>Filet multiplicateur <span class="muted small">(2 montures par capture)</span></th><th>Prix</th></tr>
-    ${Object.entries(SPECIES).map(([k, x]) => `<tr><td>${esc(x.label)}${k === sp ? ' <span class="badge info">stratégie</span>' : ''}</td><td><input class="num" type="number" min="0" data-filet="${k}" value="${s.prices?.filets?.[k] || ''}"></td></tr>`).join('')}</table>
+    <table class="grid nets"><tr><th>Filet</th>${Object.entries(SPECIES).map(([k, x]) => `<th>${esc(x.label)}</th>`).join('')}</tr>
+    ${NETS.map(n => `<tr class="${(s.breederLevel ?? 100) >= n.level ? '' : 'dim'}"><td>${esc(n.label)}<br><span class="muted small">niv ${n.level} · ${n.mounts} monture${n.mounts > 1 ? 's' : ''}</span></td>${n.shared
+      ? `<td colspan="3"><input class="num" type="number" min="0" data-net="${n.k}" value="${s.prices?.nets?.[n.k] || ''}"></td>`
+      : Object.keys(SPECIES).map(k => `<td><input class="num" type="number" min="0" data-net="${n.k}" data-sp="${k}" value="${s.prices?.nets?.[n.k]?.[k] || ''}"></td>`).join('')}</tr>`).join('')}</table>
+    <div class="row"><label>Filet utilisé <select id="s-net"><option value="auto" ${(s.net || 'auto') === 'auto' ? 'selected' : ''}>le moins cher par monture</option>${netsFor(s, sp).filter(n => n.ok).map(n => `<option value="${n.k}" ${s.net === n.k ? 'selected' : ''}>${esc(n.label)} · ${kamas(Math.round(n.perMount))} / monture</option>`).join('')}</select></label></div>
     <table class="grid"><tr><th>Carburant</th><th>Prix</th></tr>
     ${[['extrait', 'Extrait Gigantesque'], ['philtre', 'Philtre Gigantesque'], ['potion', 'Potion Gigantesque'], ['elixir', 'Élixir Gigantesque']]
       .map(([k, l]) => `<tr><td>${l}</td><td><input class="num" type="number" min="0" data-price="${k}" value="${s.prices?.[k] || ''}"></td></tr>`).join('')}</table>
-    <p class="note">Avec ces prix (${esc(SPECIES[sp].plural)}) : une gen 1 capturée vaut ${kamas(filetPrice(s, sp) / 2)}, un lot coûte environ ${kamas(lotCost(s).total)} de carburant, soit ${kamas(lotCost(s).perMount)} par monture rendue féconde.</p>
+    <p class="note">Avec ces prix (${esc(SPECIES[sp].plural)}) : une gen 1 capturée vaut ${kamas(Math.round(bestNet(s, sp).perMount))} (${esc(bestNet(s, sp).label)}), un lot coûte environ ${kamas(lotCost(s).total)} de carburant, soit ${kamas(lotCost(s).perMount)} par monture rendue féconde.</p>
     <h3>Prix des Optimakina</h3>
     <table class="grid"><tr><th>Gen</th>${Object.entries(SPECIES).map(([k, x]) => `<th>${esc(x.label)}</th>`).join('')}<th>Craft</th></tr>${[2, 3, 4, 5, 6, 7, 8, 9, 10].map(g => `<tr><td>${g}</td>${Object.keys(SPECIES).map(k => `<td><input class="num" type="number" min="0" data-opti="${g}" data-sp="${k}" value="${s.optiPrices?.[k]?.[g] ?? ''}"></td>`).join('')}<td class="muted">niv ${OPTI_CRAFT_LEVEL[g]}</td></tr>`).join('')}</table>
-    <p class="note">Optimakina : utilisée si son prix est inférieur au gain de probabilité (+20 % au plus) × le coût de refaire une monture du type visé. Sans prix, elle n'est jamais conseillée.</p>
+    <div class="row"><label>Pénibilité d'un échec <input class="num tiny" type="number" min="0" max="500" step="10" id="s-markup" value="${s.optiMarkup ?? 50}"> %</label></div>
+    <p class="note">Optimakina : utilisée si son prix est inférieur au gain de probabilité × le coût de refaire une monture du type visé, majoré de la pénibilité (temps passé à remonter la monture).</p>
     <div class="row"><button class="primary" data-act="saveSettings">Enregistrer</button></div></div>
     <div class="card"><h2>Sauvegarde</h2><div class="row"><button data-act="export">Exporter (JSON)</button><label class="small"><input type="file" id="import" accept="application/json" class="hidden"><span class="link" style="cursor:pointer" data-act="pickImport">Importer…</span></label>
     <span class="spacer"></span><button class="danger small" data-act="reset">Tout effacer</button></div></div>
@@ -891,7 +895,7 @@ function onClick(ev) {
     }
     case 'saveSettings': {
       const sp = $('#s-species').value;
-      run('settings', { species: sp, enclosCount: +$('#s-enclos').value, horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, prices: { ...Object.fromEntries([...root.querySelectorAll('[data-price]')].map(i => [i.dataset.price, Math.max(0, +i.value || 0)])), filets: Object.fromEntries([...root.querySelectorAll('[data-filet]')].map(i => [i.dataset.filet, Math.max(0, +i.value || 0)])) } });
+      run('settings', { species: sp, breederLevel: Math.max(1, Math.min(200, +$('#s-level').value || 1)), net: $('#s-net').value, optiMarkup: Math.max(0, +$('#s-markup').value || 0), horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, prices: { ...Object.fromEntries([...root.querySelectorAll('[data-price]')].map(i => [i.dataset.price, Math.max(0, +i.value || 0)])), nets: (() => { const o = { multi: {}, renf: {}, multiRenf: {} }; for (const i of root.querySelectorAll('[data-net]')) { const x = Math.max(0, +i.value || 0); if (i.dataset.sp) o[i.dataset.net][i.dataset.sp] = x; else o[i.dataset.net] = x; } return o; })() } });
       for (const i of root.querySelectorAll('[data-opti]')) S = act(S, 'optiPrice', { sp: i.dataset.sp, gen: +i.dataset.opti, price: i.value === '' ? null : +i.value });
       save(S); render(); done('Réglages enregistrés', false); break;
     }

@@ -188,6 +188,21 @@ export const XP_LEVEL_100 = 172668, XP_LEVEL_200 = 867582, XP_LEVEL_2 = 19;
 // Optimakina : +20 % sur la génération cible (confirmé en jeu). Prix HDV relevés le 29/11/2026 (muldos).
 export const OPTI_BONUS = 0.20;
 export const OPTI_PRICES_DEFAULT = { 2: 6077, 3: 8498, 4: 8581, 5: 13373, 6: 19175, 7: 15928, 8: 24544, 9: 39919, 10: 44644 };  // muldos
-// Filets multiplicateurs (2 montures par capture), prix HDV relevés par Charles le 02/12/2026
-export const FILET_PRICES_DEFAULT = { muldo: 6581, dragodinde: 10886, volkorne: 4508 };
+// Filets de capture : niveau d'éleveur requis et montures obtenues en moyenne par filet (d'après Charles)
+export const NETS = [
+  { k: 'universel', label: 'Filet de capture universel', level: 1, mounts: 1, shared: true },
+  { k: 'multi', label: 'Filet multiplicateur', level: 100, mounts: 2 },
+  { k: 'renf', label: 'Filet renforcé', level: 150, mounts: 4 },
+  { k: 'multiRenf', label: 'Filet multiplicateur renforcé', level: 200, mounts: 8 },
+];
+// Prix HDV relevés par Charles le 02/12/2026
+export const NET_PRICES_DEFAULT = {
+  universel: 2460,
+  multi: { muldo: 6581, dragodinde: 10886, volkorne: 4508 },
+  renf: { muldo: 23982, dragodinde: 20740, volkorne: 19723 },
+  multiRenf: { muldo: 49176, dragodinde: 72870, volkorne: 44481 },
+};
+// Enclos débloqués aux niveaux d'éleveur 1, 40, 80, 120, 160 et 200
+export const ENCLOS_LEVELS = [1, 40, 80, 120, 160, 200];
+export const enclosFromLevel = L => ENCLOS_LEVELS.filter(x => L >= x).length || 1;
 export const OPTI_CRAFT_LEVEL = { 2: 33, 3: 53, 4: 73, 5: 93, 6: 113, 7: 133, 8: 153, 9: 171, 10: 189 };

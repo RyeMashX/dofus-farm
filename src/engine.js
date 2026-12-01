@@ -1,7 +1,7 @@
 // Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
 import {
   TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, XP_TIERS, FUELS, SIZES,
-  OPTI_BONUS, OPTI_PRICES_DEFAULT, FILET_PRICES_DEFAULT, pairId, CHILDREN_OF,
+  OPTI_BONUS, OPTI_PRICES_DEFAULT, NETS, NET_PRICES_DEFAULT, pairId, CHILDREN_OF,
 } from './data.js';
 
 // ---- Formats ---------------------------------------------------------------------------
@@ -352,9 +352,21 @@ const tot = o => (o ? o.M + o.F : 0);
 
 // ---- Valeur d'une monture et règle de l'Optimakina ---------------------------------------
 // Prix du filet multiplicateur de l'espèce (une capture = 2 montures)
-export function filetPrice(settings, sp) {
-  return settings.prices?.filets?.[sp] ?? FILET_PRICES_DEFAULT[sp] ?? 0;
+export function netPrice(settings, k, sp) {
+  const n = NETS.find(x => x.k === k), v = settings.prices?.nets?.[k], d = NET_PRICES_DEFAULT[k];
+  return n.shared ? (v ?? d ?? 0) : (v?.[sp] ?? d?.[sp] ?? 0);
 }
+// Filets utilisables au niveau d'éleveur, et le moins cher par monture capturée
+export function netsFor(settings, sp) {
+  const L = settings.breederLevel ?? 100;
+  return NETS.map(n => { const price = netPrice(settings, n.k, sp); return { ...n, price, perMount: price / n.mounts, ok: L >= n.level && price > 0 }; });
+}
+// Filet utilisé : celui choisi dans les réglages s'il est disponible, sinon le moins cher par monture
+export function bestNet(settings, sp) {
+  const ok = netsFor(settings, sp).filter(n => n.ok).sort((a, b) => a.perMount - b.perMount);
+  return ok.find(n => n.k === settings.net) || ok[0] || { k: null, label: 'aucun filet', mounts: 1, price: 0, perMount: 0 };
+}
+export const filetPrice = (settings, sp) => bestNet(settings, sp).perMount * 2;   // compat : prix pour 2 montures
 export function optiPrice(settings, sp, gen) {
   // prix inconnu = null : l'Optimakina n'est alors jamais conseillée
   const v = settings.optiPrices?.[sp]?.[gen] ?? (sp === 'muldo' ? OPTI_PRICES_DEFAULT[gen] : null);
@@ -364,23 +376,23 @@ export function optiPrice(settings, sp, gen) {
 // Règle de Charles : l'Optimakina vaut le coup si son prix est inférieur au gain de probabilité
 // multiplié par le coût de refaire une monture du type visé en cas d'échec.
 // Refaire une monture du type visé = refaire les deux parents (perdus) et retenter : (Va + Vb) / p0 + carburant.
-export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0 }) {
+export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup = 0 }) {
   const p0 = prob(L1, L2, false), p1 = prob(L1, L2, true);
   const dp = p1 - p0;
   const redo = parentsValue / p0 + fert;
-  const saving = dp * redo;
+  const saving = dp * redo * (1 + Math.max(0, markup) / 100);   // un échec coûte aussi du temps et de la peine
   const known = price != null;
   return { p0, p1, dp, redo, saving, use: known && dp > 0 && price < saving, costNo: parentsValue / p0, costYes: known ? (parentsValue + price) / p1 : Infinity };
 }
 // Valeur « en kamas » d'une monture féconde : capture ou parents, carburant, échecs et Optimakina éventuelle
 export function typeValues(sp, settings) {
   const L = stdLot(settings).level, V = {}, opti = {};
-  const { perMount: fert } = lotCost(settings), g1 = filetPrice(settings, sp) / 2;
+  const { perMount: fert } = lotCost(settings), g1 = bestNet(settings, sp).perMount;
   for (const t of TYPES_BY_SP[sp]) {
     if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
     let best = Infinity, bestOpti = false;
     for (const [a, b] of t.recipes) {
-      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: V[a] + V[b], price: optiPrice(settings, sp, t.gen), fert });
+      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: V[a] + V[b], price: optiPrice(settings, sp, t.gen), fert, markup: settings.optiMarkup ?? 0 });
       const v = c.use ? c.costYes : c.costNo;
       if (v < best) { best = v; bestOpti = c.use; }
     }
@@ -533,7 +545,7 @@ export function pairings(state, plan) {
       byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
       done[c.k] = (done[c.k] || 0) + 1;
       const gen = TYPES[c.k].gen;
-      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: plan.V[pa.type] + plan.V[pb.type], price: optiPrice(s, sp, gen), fert: lotCost(s).perMount });
+      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: plan.V[pa.type] + plan.V[pb.type], price: optiPrice(s, sp, gen), fert: lotCost(s).perMount, markup: s.optiMarkup ?? 0 });
       out.push({ target: c.k, gen, a: pa, b: pb, ...oc, price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
       progress = true;
     }

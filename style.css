@@ -433,3 +433,8 @@ table.capt th .small { font-size: 9.5px; }
 .later .node { min-width: 0; }
 .later:last-child { border-bottom: 0; }
 .later-r { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+table.nets td, table.nets th { padding: 3px 3px; }
+table.nets input.num { width: 68px; padding: 4px 5px; }
+table.nets td:first-child { font-size: 12px; }
+#s-net { max-width: 100%; }
+table.nets tr.dim { opacity: .45; }
