@@ -233,3 +233,18 @@ details.det > summary { cursor: pointer; font-size: 13px; font-weight: 600; padd
 .eg-f .nm { color: var(--muted); font-weight: 600; }
 .ec.sum { font-size: 13px; color: var(--text); }
 .ec .nul { opacity: .35; }
+
+/* Jauges à activer : icône, nom, valeur cible, carburants */
+.instr:has(.gl) { display: grid; grid-template-columns: auto auto auto 1fr; gap: 5px 8px; align-items: center; }
+.instr:has(.gl) > .off { grid-column: 1 / -1; }
+.gl { display: contents; }
+.gl-n { font-weight: 600; }
+.gl-v { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.gl-f { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.fi { display: inline-flex; align-items: center; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px 1px 2px; }
+.fi img { width: 24px; height: 24px; }
+.fi b { font-variant-numeric: tabular-nums; font-size: 13px; }
+.fi-t { font-size: 10px; color: var(--muted); padding: 0 2px; }
+.fi-p { color: var(--muted); font-size: 12px; }
+.gl-c { margin-left: 2px; white-space: nowrap; }
+.flt-s { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }

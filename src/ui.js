@@ -1,13 +1,14 @@
 // Interface : rendu des onglets et actions. Tout l'état vit dans `S` (store.js), sauvegardé dans le navigateur.
-import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
+import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
-  fmtDur, fmtTime, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
+  fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
   cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
 import * as cap from './capture.js';
 import { mountImg } from './icons.js';
+import { fuelImg } from './fuelicons.js';
 
 let S = load();
 const undoStack = [];
@@ -33,14 +34,26 @@ const gChip = g => {
   const d = GAUGES[g], cls = g.startsWith('S') ? 'S' : g;
   return `<span class="g ${cls}" title="${esc(d.label)}">${esc(d.icon)}</span>`;
 };
+// Une jauge à activer : icône, nom, valeur à atteindre, puis les carburants à verser (image DofusDB et quantité)
+const SIZES_PTS = Object.fromEntries(SIZES);
+const FUEL_ART = { extrait: 'Extrait', philtre: 'Philtre', potion: 'Potion', elixir: 'Élixir' };
+const SIZE_ART = { Gigantesque: 'Gigantesque', Grand: 'Grand', Normal: '', Petit: 'Petit', Minuscule: 'Minuscule' };
+function fuelItems(points, fuel, g) {
+  return compose(points).map(c => {
+    const name = `${SIZE_ART[c.size] ? SIZE_ART[c.size] + ' ' : ''}${FUEL_ART[fuel]} ${g === 'XP' ? "d'Expérience de monture" : GAUGES[g].fuel}`;
+    const src = fuelImg(fuel, g, c.size);
+    return `<span class="fi" title="${esc(name)} · ${fmtInt(SIZES_PTS[c.size])} points">${src ? `<img alt="" loading="lazy" src="${src}">` : `<span class="fi-t">${esc(c.size)}</span>`}<b>x${c.n}</b></span>`;
+  }).join('');
+}
 function gaugeInstr(gauge, enc, refillFrom) {
   const d = GAUGES[gauge.g];
   if (gauge.g === 'XP') {
-    const f = xpRefill(refillFrom ?? enc.xpGauge, S.settings.xpFuel);
-    const parts = f.parts.map(p => composeText(p.pts, FUELS[p.fuel].label + " d'expérience")).join(' + ');
-    return `<div class="l">${gChip('XP')}<span>XP : remplis jusqu'à <b>${fmtInt(f.cap)}</b>${parts ? ` → ${esc(parts)}` : ' (déjà plein)'}</span></div>`;
+    const cur = refillFrom ?? enc.xpGauge;
+    const f = xpRefill(cur, S.settings.xpFuel);
+    const fuels = f.parts.map(p => fuelItems(p.pts, p.fuel, 'XP')).join('<span class="fi-p">+</span>');
+    return `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><b class="gl-v">${fmtInt(f.cap)}</b><span class="gl-f">${fuels || '<span class="muted small">déjà pleine</span>'}${cur > 0 ? `<span class="muted small gl-c" title="Valeur actuelle de la jauge XP de l'enclos">actuelle ${fmtInt(cur)}</span>` : ''}</span></div>`;
   }
-  return `<div class="l">${gChip(gauge.g)}<span>${esc(d.label)} : <b>${fmtInt(gauge.dose)}</b> → ${esc(composeText(gauge.dose, 'Extrait ' + d.fuel))}</span></div>`;
+  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(gauge.dose)}</b><span class="gl-f">${fuelItems(gauge.dose, 'extrait', gauge.g)}</span></div>`;
 }
 function stepInstr(enc, fromStep, toStep, refillFrom) {
   const lot = enc.lot, steps = lotSteps(lot ? lot.band : toStep.band);
@@ -48,7 +61,7 @@ function stepInstr(enc, fromStep, toStep, refillFrom) {
   const on = toStep.gauges.map(g => gaugeInstr(g, enc, refillFrom)).join('');
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
-const filterHint = band => `<span class="muted small">Filtre sérénité : de ${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span>`;
+const filterHint = band => `<span class="flt-s"><span class="muted">Sérénité</span><span class="fg" title="Filtre sérénité de l'étable"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
 const groupList = (ids) => `<ul class="plain">${summarize(S, ids).map(g => `<li>${g.n} × ${tico(g.type)} ${sexIcon(g.sex)} <span class="muted small">gen ${g.gen}</span></li>`).join('')}</ul>`;
 const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
@@ -164,7 +177,7 @@ function viewEnclos(c) {
     const st = c.status[e.n], steps = lotSteps(e.lot.band), cur = steps[st.step - 1];
     return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
       <div class="row small">${filterHint(e.lot.band)}</div>
-      <div class="instr">${cur.gauges.map(g => g.g === 'XP' ? `<div class="l">${gChip('XP')}<span>XP en cours</span></div>` : gaugeInstr(g, e)).join('')}</div>
+      <div class="instr">${cur.gauges.map(g => g.g === 'XP' ? `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><span class="muted small" style="grid-column: span 2">en cours</span></div>` : gaugeInstr(g, e)).join('')}</div>
       <div class="small">${st.fertDone ? `<b>Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête à <b>${fmtTime(st.readyAt, c.now)}</b> (dans ${fmtDur(st.remaining)})`}
       ${st.xp ? ` · XP gagnée ${fmtInt(st.xp.now)} · jauge ${fmtInt(st.xp.gaugeNow)}` : ''}
       · XP du lot ${fmtInt(e.lot.xp)} (niv ≈ ${levelFromXp((e.lot.xp0 || 0) + e.lot.xp + (st.xp ? st.xp.now : 0))})</div>
