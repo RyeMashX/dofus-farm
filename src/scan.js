@@ -203,24 +203,26 @@ export function checkStep(step, p) {
   const totBad = colSeen && sexTotal != null && colorTotal > sexTotal;
   const totWait = colSeen && sexTotal != null && colorTotal < sexTotal;
   items.push({ k: 'Montures', s: st(totBad, !colSeen || totWait), t: !colSeen ? 'fais défiler jusqu\'à Couleurs puis Scanner' : `${colorTotal} lue${colorTotal > 1 ? 's' : ''}${sexTotal != null ? ` sur ${sexTotal} attendue${sexTotal > 1 ? 's' : ''}` : ''}${totBad && colorTotal < sexTotal ? ' : fais défiler et Scanner pour la suite de la liste' : ''}` });
-  if (p.conflict) items.push({ k: 'Captures', s: 'bad', t: p.conflict });
   const blocking = items.filter(i => !i.optional);
   const state = blocking.some(i => i.s === 'bad') ? 'bad' : blocking.some(i => i.s === 'wait') ? 'wait' : 'ok';
-  return { ok: !errors.length && !p.conflict, errors, warns, colorTotal, items, state };
+  return { ok: !errors.length, errors, warns, colorTotal, items, state };
 }
 
-// Fusionne plusieurs captures d'une même étape (liste de couleurs trop longue pour un écran)
+// Fusionne les captures d'une même étape dans l'ordre : chaque information prend la valeur de la capture
+// la plus récente qui l'a lue ; ce qu'une capture ne montre pas garde la valeur précédente.
+// Ex. : capture 1 → Sexe F, Pourpre 2 ; capture 2 → Sérénité -5000 à -4001, Pourpre 1
+//       résultat → Sexe F, Sérénité -5000 à -4001, Pourpre 1
 export function mergeParsed(list) {
   const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [], checked: {}, tab: null };
   for (const p of list) {
-    out.tab ||= p.tab;
+    if (p.tab) out.tab = p.tab;
+    if (p.serenity) out.serenity = p.serenity;
     for (const [sec, v] of Object.entries(p.checked || {})) Object.assign(out.checked[sec] ||= {}, v);
     for (const s of p.seen || []) if (!out.seen.includes(s)) out.seen.push(s);
-    for (const [sx, v] of Object.entries(p.sexe)) if (out.sexe[sx] != null && out.sexe[sx] !== v) out.conflict = 'Le nombre de montures par sexe diffère d\'une capture à l\'autre : les filtres ont changé en cours d\'étape. Refais l\'étape.';
     for (const k of ['type', 'generation', 'fertilite', 'sexe', 'statistiques', 'couleurs']) Object.assign(out[k], p[k]);
-    if (p.serenity && out.serenity && (p.serenity.lo !== out.serenity.lo || p.serenity.hi !== out.serenity.hi)) out.conflict = 'La sérénité diffère d\'une capture à l\'autre : les filtres ont changé en cours d\'étape. Refais l\'étape.';
-    out.serenity ||= p.serenity; out.unread.push(...p.unread);
   }
+  // Lignes non reconnues : seulement celles de la dernière capture
+  out.unread = list.length ? [...(list[list.length - 1].unread || [])] : [];
   out.captures = list.length;
   return out;
 }

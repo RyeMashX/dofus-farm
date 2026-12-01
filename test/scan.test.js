@@ -158,9 +158,15 @@ test('titres de section suivis de l\'icône d\'un filtre actif ; capture sans Co
   const sansMale = parsePanel(SCAN_CHARLES.replace('(O &d Monture mâle 0)', '(O &d ~~~'));
   const r4 = checkStep(step, mergeParsed([sansMale, parsePanel(ETABLE_BAS)]));
   assert.equal(r4.items.find(i => i.k === 'Sexe').s, 'ok');
-  // Filtres changés entre deux captures : refusé
-  const r3 = checkStep(step, mergeParsed([p, parsePanel(ETABLE_BAS), parsePanel(SCAN_CHARLES.replace('-4001', '-2001'))]));
-  assert.equal(r3.state, 'bad');
+  // La dernière capture l'emporte : une sérénité mal réglée puis corrigée devient bonne
+  const faux = parsePanel(SCAN_CHARLES.replace('-4001', '-4002'));
+  assert.equal(checkStep(step, mergeParsed([faux, parsePanel(ETABLE_BAS)])).state, 'bad');
+  const r3 = checkStep(step, mergeParsed([faux, parsePanel(ETABLE_BAS), parsePanel(SCAN_CHARLES)]));
+  assert.equal(r3.state, 'ok', JSON.stringify(r3.items));
+  // Exemple de Charles : capture 1 → Pourpre 2 ; capture 2 → Pourpre 1, la valeur relue remplace la précédente
+  const m = mergeParsed([{ ...parsePanel(ETABLE_BAS), couleurs: { 'muldo:Pourpre': 2 } }, { ...parsePanel(''), couleurs: { 'muldo:Pourpre': 1 }, serenity: { lo: -5000, hi: -4001 } }]);
+  assert.equal(m.couleurs['muldo:Pourpre'], 1);
+  assert.deepEqual(m.serenity, { lo: -5000, hi: -4001 });
 });
 
 // Lecture réelle dans le navigateur d'une capture de Charles, panneau défilé à mi-hauteur.
