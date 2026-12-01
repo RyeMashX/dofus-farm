@@ -100,7 +100,7 @@ test('contrôle : la borne -4000 est refusée pour la bande -5000 à -4001', () 
   const step = plan.find(s => s.band === 0 && s.sex === 'F');
   const r = checkStep(step, parsePanel(PANNEAU_COMPLET));
   assert.ok(!r.ok);
-  assert.match(r.errors[0], /attendue de -5000 à -4001/);
+  assert.match(r.errors[0], /Sérénité : -4001 \(lu -4000\)/);
   const ok = checkStep(step, parsePanel(PANNEAU_COMPLET.replace('-4000', '-4001')));
   assert.ok(ok.ok, ok.errors.join(' / '));
 });
@@ -147,7 +147,7 @@ test('titres de section suivis de l\'icône d\'un filtre actif ; capture sans Co
   const step = scanPlan(newState(), 'reserve')[0];
   const r = checkStep(step, p);
   assert.ok(!r.ok);
-  assert.match(r.errors.join(' '), /Couleurs absente/);
+  assert.match(r.issues.join(' '), /Couleurs absentes/);
   // Deuxième capture après défilement : les lectures se cumulent
   assert.equal(r.state, 'wait'); // filtres vérifiés, montures pas encore lues : on attend la capture suivante
   assert.deepEqual(r.items.map(i => i.s), ['ok', 'ok', 'ok', 'wait']);
@@ -204,8 +204,8 @@ test('lecture navigateur : titres bruités, sérénité entre cadres, cases coch
   const bad = parsePanel(NAVIGATEUR.map(l => l.text.includes('Monture') ? { ...l, yellow: l.text.includes('mâle') ? 0.6 : 0 } : l), { tab: 'enclos' });
   const rb = checkStep(step, bad);
   assert.equal(rb.state, 'bad');
-  assert.ok(rb.errors.some(e => /Onglet ENCLOS/.test(e)));
-  assert.ok(rb.errors.some(e => /Monture femelle.*n'est pas cochée/.test(e)));
+  assert.ok(rb.errors.some(e => /Onglet : Étable, pas Enclos/.test(e)));
+  assert.ok(rb.errors.some(e => /Sexe : cocher Femelle/.test(e)));
 });
 
 test('sexe vérifié par les cases cochées quand les nombres sont illisibles (vidéo dégradée)', () => {

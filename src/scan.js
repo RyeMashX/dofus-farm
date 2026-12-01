@@ -150,32 +150,40 @@ export function stepInstructions(step) {
 
 // ---- Contrôle d'une capture ----------------------------------------------------------------
 export function checkStep(step, p) {
-  const errors = [], warns = [];
+  // errors : messages courts, un par filtre faux (affichés) ; issues : problèmes de comptes (montrés par l'indicateur Montures)
+  const errors = [], issues = [], warns = [];
   const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
-  if (p.tab && p.tab !== step.tab) errors.push(`Onglet ${p.tab === 'enclos' ? 'ENCLOS' : 'ETABLE'} sélectionné : il faut l'onglet ${step.tab === 'enclos' ? 'ENCLOS' : 'ETABLE'}.`);
+  const TAB = { etable: 'Étable', enclos: 'Enclos' };
+  if (p.tab && p.tab !== step.tab) errors.push(`Onglet : ${TAB[step.tab]}, pas ${TAB[p.tab]}`);
+  if (p.serenity && (Math.abs(p.serenity.lo) !== Math.abs(b.lo) || Math.abs(p.serenity.hi) !== Math.abs(b.hi))) {
+    const d = [];
+    if (Math.abs(p.serenity.lo) !== Math.abs(b.lo)) d.push(`${b.lo} (lu ${p.serenity.lo})`);
+    if (Math.abs(p.serenity.hi) !== Math.abs(b.hi)) d.push(`${b.hi} (lu ${p.serenity.hi})`);
+    errors.push(`Sérénité : ${d.join(', ')}`);
+  }
+  const F = p.sexe.F, M = p.sexe.M;
+  const FL = { fertile: 'Fertile', nonFeconde: 'Non féconde', feconde: 'Féconde', sterile: 'Stérile' };
   const ckF = p.checked.fertilite || {}, ckS = p.checked.sexe || {};
   const wantF = new Set(step.fert);
-  for (const [k, on] of Object.entries(ckF)) if (['fertile', 'nonFeconde', 'feconde', 'sterile'].includes(k) && on !== wantF.has(k))
-    errors.push(`Fertilité : « ${{ fertile: 'Fertile', nonFeconde: 'Non féconde', feconde: 'Féconde', sterile: 'Stérile' }[k]} » ${on ? 'est cochée et ne devrait pas l\'être' : 'n\'est pas cochée'}.`);
-  if (step.sex) for (const [k, on] of Object.entries(ckS)) if (on !== (k === step.sex)) errors.push(`Sexe : « ${k === 'F' ? 'Monture femelle' : 'Monture mâle'} » ${on ? 'est cochée et ne devrait pas l\'être' : 'n\'est pas cochée'}.`);
-  if (!step.sex && step.kind !== 'enclos') for (const [k, on] of Object.entries(ckS)) if (on) errors.push('Sexe : aucune case ne doit être cochée.');
-  if (!p.seen.includes('couleurs')) errors.push('Section Couleurs absente de la capture : replie les sections inutiles ou fais défiler le panneau, puis Scanner à nouveau (les lectures se cumulent).');
-  if (!p.serenity) (step.band != null ? errors : warns).push('Champs de sérénité illisibles : ils doivent être sur la capture.');
-  else if (Math.abs(p.serenity.lo) !== Math.abs(b.lo) || Math.abs(p.serenity.hi) !== Math.abs(b.hi))
-    errors.push(`Sérénité lue de ${p.serenity.lo} à ${p.serenity.hi}, attendue de ${b.lo} à ${b.hi}.`);
-  const F = p.sexe.F, M = p.sexe.M;
-  if (step.sex === 'F' && M > 0) errors.push(`Le filtre Sexe femelle ne semble pas coché (${M} mâle(s) comptés).`);
-  if (step.sex === 'M' && F > 0) errors.push(`Le filtre Sexe mâle ne semble pas coché (${F} femelle(s) comptées).`);
+  for (const [k, on] of Object.entries(ckF)) if (FL[k] && on !== wantF.has(k)) errors.push(`Fertilité : ${on ? 'décocher' : 'cocher'} ${FL[k]}`);
+  const SX = { F: 'Femelle', M: 'Mâle' };
+  if (step.sex) for (const [k, on] of Object.entries(ckS)) if (on !== (k === step.sex)) errors.push(`Sexe : ${on ? 'décocher' : 'cocher'} ${SX[k]}`);
+  if (!step.sex && step.kind !== 'enclos') for (const [k, on] of Object.entries(ckS)) if (on) errors.push(`Sexe : décocher ${SX[k]}`);
+  if (!errors.some(e => e.startsWith('Sexe'))) {
+    if (step.sex === 'F' && M > 0) errors.push('Sexe : cocher Femelle seulement');
+    if (step.sex === 'M' && F > 0) errors.push('Sexe : cocher Mâle seulement');
+  }
   const fe = p.fertilite;
-  if (step.fert.includes('nonFeconde') && (fe.feconde > 0 || fe.sterile > 0)) errors.push('Le filtre Fertilité ne garde pas que les montures fertiles non fécondes (des fécondes ou stériles sont comptées).');
-  if (step.fert.includes('feconde') && (fe.nonFeconde > 0 || fe.sterile > 0)) errors.push('Le filtre Fertilité « Féconde » ne semble pas coché.');
-  if (step.fert.includes('sterile') && (fe.feconde > 0 || fe.fertile > 0)) errors.push('Le filtre Fertilité « Stérile » ne semble pas coché.');
-  if (!step.fert.length && step.kind !== 'enclos' && (F == null && M == null)) warns.push('Section Sexe illisible.');
+  if (!errors.some(e => e.startsWith('Fertilité'))) {
+    if (step.fert.includes('nonFeconde') && (fe.feconde > 0 || fe.sterile > 0)) errors.push('Fertilité : fécondes ou stériles comptées');
+    if (step.fert.includes('feconde') && (fe.nonFeconde > 0 || fe.sterile > 0)) errors.push('Fertilité : cocher Féconde seulement');
+    if (step.fert.includes('sterile') && (fe.feconde > 0 || fe.fertile > 0)) errors.push('Fertilité : cocher Stérile seulement');
+  }
+  if (!p.seen.includes('couleurs')) issues.push('Couleurs absentes');
+  if (!p.serenity && step.band != null) issues.push('Sérénité illisible');
   const colorTotal = Object.values(p.couleurs).reduce((s, v) => s + v, 0);
   const sexTotal = (step.sex ? p.sexe[step.sex] : (F ?? 0) + (M ?? 0)) ?? null;
-  if (sexTotal != null && (F != null || M != null) && colorTotal !== sexTotal && p.seen.includes('couleurs'))
-    errors.push(`Total des couleurs (${colorTotal}) différent du total de la section Sexe (${sexTotal}) : une ligne a été mal lue ou la liste des couleurs dépasse la capture (fais défiler et ajoute une capture).`);
-  if (p.unread.length) warns.push('Lignes non reconnues : ' + p.unread.slice(0, 4).join(' | '));
+  if (sexTotal != null && (F != null || M != null) && colorTotal !== sexTotal && p.seen.includes('couleurs')) issues.push(`Montures : ${colorTotal}/${sexTotal}`);
   // Liste de contrôle progressive : « attente » tant que la partie du panneau n'a pas encore été capturée
   const items = [];
   const st = (bad, wait) => bad ? 'bad' : wait ? 'wait' : 'ok';
@@ -195,7 +203,7 @@ export function checkStep(step, p) {
     items.push({ k: 'Sexe', s: st(sexBad, wait), t: sel == null && other == null ? 'pas encore lu' : `${F ?? '?'} ♀ · ${M ?? '?'} ♂${other == null && viaTotal ? ' (vérifié par le total)' : viaChecked && (sel == null || other == null) ? ' (vérifié par la case cochée)' : ''}` });
   }
   if (step.fert.length) {
-    const fBad = errors.some(e => e.startsWith('Le filtre Fertilité') || e.startsWith('Fertilité'));
+    const fBad = errors.some(e => e.startsWith('Fertilité'));
     items.push({ k: 'Fertilité', s: st(fBad, !p.seen.includes('fertilite')), t: p.seen.includes('fertilite') ? (fBad ? 'mauvaise case' : 'ok') : 'pas encore lue (facultatif)' , optional: true });
   }
   const colSeen = p.seen.includes('couleurs');
@@ -205,7 +213,7 @@ export function checkStep(step, p) {
   items.push({ k: 'Montures', s: st(totBad, !colSeen || totWait), t: !colSeen ? 'fais défiler jusqu\'à Couleurs puis Scanner' : `${colorTotal} lue${colorTotal > 1 ? 's' : ''}${sexTotal != null ? ` sur ${sexTotal} attendue${sexTotal > 1 ? 's' : ''}` : ''}${totBad && colorTotal < sexTotal ? ' : fais défiler et Scanner pour la suite de la liste' : ''}` });
   const blocking = items.filter(i => !i.optional);
   const state = blocking.some(i => i.s === 'bad') ? 'bad' : blocking.some(i => i.s === 'wait') ? 'wait' : 'ok';
-  return { ok: !errors.length, errors, warns, colorTotal, items, state };
+  return { ok: !errors.length && !issues.length, errors, issues, warns, colorTotal, sexTotal, items, state };
 }
 
 // Fusionne les captures d'une même étape, dans l'ordre.

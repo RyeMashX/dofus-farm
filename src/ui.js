@@ -284,17 +284,16 @@ function scanStep(sc, cur) {
     ? editForm(colors)
     : (colors.some(([, v]) => v > 0) ? `<div class="cases mts">${colors.filter(([, v]) => v > 0).map(([k, v]) => `<div class="case mt" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${v}</span></div>`).join('')}</div>
 `
-      : `<p class="muted small">${colors.length ? 'Aucune monture dans cette tranche (toutes les couleurs lues sont à 0).' : 'Aucune ligne de la section Couleurs lue pour l\'instant.'}</p>`);
+      : (colors.length && !chk.errors.length ? '<p class="muted small">Aucune monture.</p>' : ''));
   const buttons = sc.edit
     ? '<button class="primary small" data-act="editSave">Valider</button><button class="secondary small" data-act="editClose">Fermer</button>'
     : `${any && state === 'ok' ? '<button class="primary small" data-act="scanValidate">Valider · étape suivante</button>' : any ? '<button class="secondary small" data-act="scanValidate" title="Enregistrer malgré tout ce qui a été lu">Valider quand même</button>' : ''}
        <button class="secondary small" data-act="editOpen">${parsed.manual || colors.length ? 'Modifier' : 'Saisir à la main'}</button>${any ? '<button class="link small" data-act="scanRedo">tout refaire</button>' : ''}`;
-  const inline = chk.items.map(it => `<span class="${it.s}" title="${esc(it.t)}"><b>${icon[it.s]}</b>${it.k === 'Montures' ? `Montures ${chk.colorTotal}${parsed.sexe[cur.sex] != null || cur.sex == null ? '' : ''}` : it.k}</span>`).join('');
+  const inline = chk.items.map(it => `<span class="${it.s}" title="${esc(it.t)}"><b>${icon[it.s]}</b>${it.k === 'Montures' ? `Montures ${chk.colorTotal}${chk.sexTotal != null && chk.colorTotal !== chk.sexTotal ? '/' + chk.sexTotal : ''}` : it.k}</span>`).join('');
   return filters + `<div class="lect ${state === 'ok' ? 'ok-bloc' : state === 'bad' ? 'bad-bloc' : ''}">
     <div class="row chk-row"><div class="chk-inline">${inline}</div><div class="spacer"></div>${tag}</div>
     ${chk.errors.length && any ? `<div class="errs">${chk.errors.map(e => `<div>${esc(e)}</div>`).join('')}</div>` : ''}
-    ${state === 'wait' && pend.length && !sc.edit && mont.s === 'wait' ? `<div class="warn small">${esc(mont.t)}</div>` : ''}
-    ${parsed.reset && !parsed.manual && !sc.edit ? '<div class="warn small">Filtres changés : rescanne les couleurs.</div>' : ''}
+    ${parsed.reset && !chk.errors.length && !parsed.manual && !sc.edit && !parsed.seen.includes('couleurs') ? '<div class="warn small">Filtres changés : rescanne les couleurs.</div>' : ''}
     ${montures}
     <div class="row">${buttons}</div>
     ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px">${sc.raw ? `<pre class="brut" id="raw">${esc(sc.raw)}</pre>` : ''}</details>` : ''}
