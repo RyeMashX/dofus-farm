@@ -221,7 +221,7 @@ function viewScan(c) {
       <div class="spacer"></div>
       <button class="secondary small" data-act="zoneEdit" ${on ? '' : 'disabled'} title="Indiquer où se trouve le panneau de filtres">Zones</button>
     </div>
-    <div class="muted small">${!on ? 'Partage la fenêtre Dofus (pas l\'écran entier). Sans partage, colle une capture du panneau (Cmd+V).' : !zone ? 'Clique sur Zones et encadre le panneau de filtres, de « FILTRES » au bas de la section Couleurs.' : !sc ? 'Choisis un scan ci-dessous.' : cur ? 'Règle les filtres indiqués puis Scanner.' : 'Toutes les captures sont lues.'}</div>
+    ${!on || !zone || !sc ? `<div class="muted small">${!on ? 'Partage la fenêtre Dofus (pas l\'écran entier). Sans partage, colle une capture du panneau (Cmd+V).' : !zone ? 'Clique sur Zones et encadre le panneau de filtres, de « FILTRES » au bas de la section Couleurs.' : 'Choisis un scan ci-dessous.'}</div>` : ''}
     ${sc ? `<div class="chips" style="margin-top:6px">${sc.steps.map((s, i) => `<span class="chip ${sc.results[s.id] ? 'ok' : ''}" data-act="scanGoto" data-i="${i}" style="${i === sc.idx && !sc.compare ? 'outline:1px solid var(--accent)' : ''}">${esc(stepShort(s))}</span>`).join('')}</div>` : ''}
     ${cur ? scanStep(sc, cur) : ''}
     ${ui.zoneEdit ? `<div class="modal"><div class="modal-box"><div class="row"><h2>Zone : panneau de filtres</h2><div class="spacer"></div><button class="secondary small" data-act="zoneCancel">Annuler</button></div>
@@ -244,20 +244,26 @@ function viewScan(c) {
   } else if (done > 0) tail = `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture${done > 1 ? 's' : ''} validée${done > 1 ? 's' : ''})</button></div>`;
   return head + tail;
 }
-// Réplique visuelle du panneau de filtres du jeu : ce qui est coché en jaune, ce qui change depuis la capture précédente entouré
+// Filtres à régler : une ligne de résumé (repliable) ; dépliée, la réplique du panneau du jeu.
+// Ce qui change depuis la capture précédente est entouré.
 function filterCard(step, prev, idx, total) {
-  const chg = (a, b) => prev && JSON.stringify(a) !== JSON.stringify(b) ? ' chg' : '';
+  const diff = (a, b) => !!prev && JSON.stringify(a) !== JSON.stringify(b);
   const ck = (on, label) => `<span class="ck${on ? ' on' : ''}"><i>${on ? '✓' : ''}</i>${label}</span>`;
   const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
   const pb = prev ? (prev.band != null ? BANDS[prev.band] : { lo: -5000, hi: 5000 }) : null;
-  const tabs = `<div class="flt-tabs${chg(step.tab + step.enclos, prev && prev.tab + prev.enclos)}"><span class="${step.tab === 'etable' ? 'on' : ''}">ETABLE</span><span class="${step.tab === 'enclos' ? 'on' : ''}">ENCLOS${step.tab === 'enclos' ? ' · enclos ' + step.enclos : ''}</span></div>`;
-  const fert = `<div class="flt-s${chg(step.fert, prev?.fert)}"><span class="h">Fertilité</span>${ck(step.fert.includes('fertile'), 'Fertile')}${ck(step.fert.includes('nonFeconde'), 'Non féconde')}${step.fert.includes('feconde') ? ck(true, 'Féconde') : ''}${step.fert.includes('sterile') ? ck(true, 'Stérile') : ''}</div>`;
-  const sex = `<div class="flt-s${chg(step.sex, prev?.sex)}"><span class="h">Sexe</span>${ck(step.sex === 'F', '<b class="sex-F">♀</b> femelle')}${ck(step.sex === 'M', '<b class="sex-M">♂</b> mâle')}</div>`;
-  const ser = `<div class="flt-s${chg([b.lo, b.hi], pb && [pb.lo, pb.hi])}"><span class="h">Sérénité</span><span class="ck on">de <b>${b.lo}</b> à <b>${b.hi}</b></span><span class="muted small">à taper dans le jeu</span></div>`;
-  const fold = step.kind === 'enclos' ? 'Niveaux, Type, Génération, Capacités' : 'Niveaux, Type, Génération, Statistiques, Capacités';
-  return `<div class="flt"><div class="flt-top"><b>Capture ${idx + 1}/${total}</b><span class="muted small">${prev ? 'entouré : ce qui change' : 'règle ces filtres'}</span></div>${tabs}${fert}${sex}${ser}
-    <div class="flt-s flt-fold"><span class="h">Replier</span><span class="muted small">${fold}</span></div>
-    <div class="flt-s"><span class="h">Lu</span><span class="muted small">${step.kind === 'enclos' ? 'Sexe, Sérénité, Statistiques, Couleurs' : 'Sexe, Sérénité, Couleurs'} doivent être sur la capture</span></div></div>`;
+  const FL = { fertile: 'Fertile', nonFeconde: 'Non féconde', feconde: 'Féconde', sterile: 'Stérile' };
+  const chip = (txt, changed) => `<span class="fc${changed ? ' chg' : ''}">${txt}</span>`;
+  const sum = [
+    chip(step.tab === 'enclos' ? `ENCLOS ${step.enclos}` : 'ETABLE', diff(step.tab + step.enclos, prev && prev.tab + prev.enclos)),
+    step.fert.length ? chip(step.fert.map(f => FL[f]).join(' + '), diff(step.fert, prev?.fert)) : '',
+    step.sex ? chip(step.sex === 'F' ? '<b class="sex-F">♀</b>' : '<b class="sex-M">♂</b>', diff(step.sex, prev?.sex)) : (prev?.sex ? chip('sans sexe', true) : ''),
+    chip(`${b.lo} à ${b.hi}`, diff([b.lo, b.hi], pb && [pb.lo, pb.hi])),
+  ].join('');
+  const tabs = `<div class="flt-tabs"><span class="${step.tab === 'etable' ? 'on' : ''}">ETABLE</span><span class="${step.tab === 'enclos' ? 'on' : ''}">ENCLOS${step.tab === 'enclos' ? ' · enclos ' + step.enclos : ''}</span></div>`;
+  const fert = `<div class="flt-s"><span class="h">Fertilité</span>${ck(step.fert.includes('fertile'), 'Fertile')}${ck(step.fert.includes('nonFeconde'), 'Non féconde')}${step.fert.includes('feconde') ? ck(true, 'Féconde') : ''}${step.fert.includes('sterile') ? ck(true, 'Stérile') : ''}</div>`;
+  const sex = `<div class="flt-s"><span class="h">Sexe</span>${ck(step.sex === 'F', '<b class="sex-F">♀</b> femelle')}${ck(step.sex === 'M', '<b class="sex-M">♂</b> mâle')}</div>`;
+  const ser = `<div class="flt-s"><span class="h">Sérénité</span><span class="ck on">de <b>${b.lo}</b> à <b>${b.hi}</b></span></div>`;
+  return `<details class="flt"${ui.fltOpen ? ' open' : ''}><summary data-act="fltToggle"><b>${idx + 1}/${total}</b>${sum}</summary>${tabs}${fert}${sex}${ser}</details>`;
 }
 // Lecture d'une étape : captures fusionnées, puis correction manuelle éventuelle des quantités
 function stepParsed(sc, cur) {
@@ -282,20 +288,18 @@ function scanStep(sc, cur) {
   const montures = sc.edit
     ? editForm(colors)
     : (colors.some(([, v]) => v > 0) ? `<div class="cases mts">${colors.filter(([, v]) => v > 0).map(([k, v]) => `<div class="case mt" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${v}</span></div>`).join('')}</div>
-        <div class="row small"><span class="muted">Total</span><b>${chk.colorTotal}</b></div>`
+`
       : `<p class="muted small">${colors.length ? 'Aucune monture dans cette tranche (toutes les couleurs lues sont à 0).' : 'Aucune ligne de la section Couleurs lue pour l\'instant.'}</p>`);
   const buttons = sc.edit
     ? '<button class="primary small" data-act="editSave">Valider</button><button class="secondary small" data-act="editClose">Fermer</button>'
     : `${any && state === 'ok' ? '<button class="primary small" data-act="scanValidate">Valider · étape suivante</button>' : any ? '<button class="secondary small" data-act="scanValidate" title="Enregistrer malgré tout ce qui a été lu">Valider quand même</button>' : ''}
        <button class="secondary small" data-act="editOpen">${parsed.manual || colors.length ? 'Modifier' : 'Saisir à la main'}</button>${any ? '<button class="link small" data-act="scanRedo">tout refaire</button>' : ''}`;
+  const inline = chk.items.map(it => `<span class="${it.s}" title="${esc(it.t)}"><b>${icon[it.s]}</b>${it.k === 'Montures' ? `Montures ${chk.colorTotal}${parsed.sexe[cur.sex] != null || cur.sex == null ? '' : ''}` : it.k}</span>`).join('');
   return filters + `<div class="lect ${state === 'ok' ? 'ok-bloc' : state === 'bad' ? 'bad-bloc' : ''}">
-    <div class="row"><h3>${title}</h3><div class="spacer"></div>${tag}</div>
-    <div class="sub">Filtres</div>
-    <ul class="plain chk">${filterItems.map(it => `<li class="${it.s}"><b>${icon[it.s]}</b> <span class="k">${it.k}</span> <span class="small">${esc(it.t)}</span></li>`).join('')}</ul>
-    <div class="sub">Montures <span class="muted small ${mont.s}">${esc(mont.t)}</span></div>
+    <div class="row chk-row"><div class="chk-inline">${inline}</div><div class="spacer"></div>${tag}</div>
+    ${chk.errors.length && any ? `<div class="errs">${chk.errors.map(e => `<div>${esc(e)}</div>`).join('')}</div>` : ''}
+    ${state === 'wait' && pend.length && !sc.edit ? `<div class="warn small">${esc(mont.s === 'wait' ? mont.t : 'Fais défiler le panneau puis Scanner.')}</div>` : ''}
     ${montures}
-    ${state === 'wait' && pend.length && !sc.edit ? '<p class="warn small">Fais défiler le panneau dans le jeu et clique sur Scanner : chaque capture complète la précédente.</p>' : ''}
-    ${chk.warns.filter(w => !/illisibles/.test(w)).map(e => `<p class="muted small">${esc(e)}</p>`).join('')}
     <div class="row">${buttons}</div>
     ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px">${sc.raw ? `<pre class="brut" id="raw">${esc(sc.raw)}</pre>` : ''}</details>` : ''}
   </div>` + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
@@ -592,6 +596,7 @@ function onClick(ev) {
     case 'scanShot': if (!ui.scan.busy) { try { scanImage(cap.crop(cap.grab(), cap.getZone())); } catch (e) { alert(e.message); } } break;
     case 'scanRedo': { const id = ui.scan.steps[ui.scan.idx].id; delete ui.scan.pending[id]; if (ui.scan.manual) delete ui.scan.manual[id]; ui.scan.preview = null; ui.scan.edit = false; render(); break; }
     case 'editOpen': ui.scan.edit = true; render(); break;
+    case 'fltToggle': ev.preventDefault(); ui.fltOpen = !ui.fltOpen; render(); break;
     case 'editClose': ui.scan.edit = false; render(); break;
     case 'editSave': {
       const sc = ui.scan, id = sc.steps[sc.idx].id, vals = {};

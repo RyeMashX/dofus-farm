@@ -173,3 +173,21 @@ img.ico, span.ico { display: inline-block; width: 22px; height: 22px; vertical-a
 /* Bandeau « Nouvelle version disponible » (comme l'outil de craft) */
 .maj { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 10px; background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 13px; }
 .maj button.primary { background: var(--accent-text); color: var(--accent); border-color: var(--accent-text); }
+
+/* Encart des filtres replié : une ligne de résumé */
+details.flt { padding: 4px 8px; }
+details.flt > summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; cursor: pointer; list-style: none; font-size: 12px; }
+details.flt > summary::before { content: '▸'; color: #9d9ac0; }
+details.flt[open] > summary::before { content: '▾'; }
+details.flt[open] > summary { margin-bottom: 4px; }
+.fc { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 10px; background: #1d1c30; border: 1px solid #4a4870; color: #f2e35c; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fc.chg { border-color: var(--accent); background: #3a3420; box-shadow: 0 0 0 1px var(--accent); }
+/* Contrôles en ligne */
+.chk-row { margin: 0 0 4px; }
+.chk-inline { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; font-weight: 600; }
+.chk-inline span b { margin-right: 3px; }
+.chk-inline .ok b { color: var(--sc); } .chk-inline .wait { color: var(--accent); } .chk-inline .bad { color: var(--ec); }
+.errs { font-size: 12px; color: var(--ec); margin: 2px 0 4px; }
+.lect { margin-top: 6px; }
+.lect .cases { margin: 4px 0; }
+.chips .chip { font-size: 10px; padding: 1px 5px; }
