@@ -136,39 +136,119 @@ export function bandAfterLot(bandId) {
   return b.sign < 0 ? [b.lo + b.shift, b.hi + b.shift] : [b.lo - b.shift, b.hi - b.shift];
 }
 
-// ---- Jauges de l'enclos (hors XP) -----------------------------------------------------------
-// enc.g[g] = { v, at } : valeur v connue à l'instant at. Une jauge active dans l'étape en cours se vide
-// (1 point par seconde en tier 1) ; une jauge inactive garde sa valeur. Sans enregistrement (lots anciens),
-// la jauge active vaut la dose de l'étape au départ de l'étape.
+// ---- Jauges de l'enclos et gains des montures -----------------------------------------------
+// Simulation par paliers de 10 s. Chaque jauge active de l'enclos (s'il y a des montures) perd 10 × le débit
+// de son tier ; chaque monture gagne ce que la jauge perd, si sa sérénité est dans la plage de la jauge.
+// Sérénité + et − déplacent la sérénité d'autant. Le groupe est suivi par ses deux extrêmes de sérénité
+// (lo et hi) : la monture la plus lente est toujours l'un des deux.
+// Point de reprise : enc.sim = { t, g: { E, M, A, S+, S- }, lo: { s, E, M, A }, hi: {…}, doneAt }.
 export const FERT_GAUGES = ['E', 'M', 'A', 'S+', 'S-'];
-// Jauges actives (2 au plus, XP comprise) : choix manuel s'il existe, sinon celles de l'étape en cours
+export const ZONES = { E: [-5000, -1], M: [-2000, 2000], A: [0, 5000] };
 export const MAX_ACTIVE = 2;
+const TICK = 10;
 export function activeSet(enc) {
   if (enc.active) return enc.active;
   if (!enc.lot) return [];
   return lotSteps(enc.lot.band)[enc.lot.step - 1].gauges.map(g => g.g);
 }
 export const xpActive = enc => activeSet(enc).includes('XP');
-// Les jauges ne se vident que s'il y a des montures dans l'enclos
 export function activeGauges(enc) {
   if (!enc.lot) return [];
   return activeSet(enc).filter(g => g !== 'XP');
 }
-export function gaugeRec(enc, g) {
-  if (enc.g?.[g]) return enc.g[g];
-  if (!enc.lot) return { v: 0, at: 0 };
-  const d = lotSteps(enc.lot.band)[enc.lot.step - 1].gauges.find(x => x.g === g);
-  return d ? { v: d.dose, at: enc.lot.stepStart } : { v: 0, at: 0 };
+const inZone = (g, v) => v >= ZONES[g][0] && v <= ZONES[g][1];
+const cloneSim = x => ({ t: x.t, doneAt: x.doneAt ?? null, g: { ...x.g }, lo: { ...x.lo }, hi: { ...x.hi } });
+// Objectif de l'étape en cours : jauges des montures à 20 000, et déplacement de sérénité à l'étape 2
+export function stepGoal(band, step) {
+  const b = BANDS[band], gs = lotSteps(band)[step - 1].gauges.map(g => g.g);
+  const goal = { stats: gs.filter(g => g in ZONES) };
+  if (step === 2) goal.shift = b.sign < 0 ? { ext: 'lo', to: b.lo + b.shift, dir: 1 } : { ext: 'hi', to: b.hi - b.shift, dir: -1 };
+  return goal;
 }
-export function gaugeNow(enc, g, now) {
-  const r = gaugeRec(enc, g);
-  return activeGauges(enc).includes(g) ? xpDrain(r.v, Math.max(0, (now - r.at) / 1000)).level : r.v;
+function goalMet(sim, goal) {
+  for (const g of goal.stats) if (Math.min(sim.lo[g], sim.hi[g]) < FERT_MAX) return false;
+  if (goal.shift) { const v = sim[goal.shift.ext].s; if (goal.shift.dir > 0 ? v < goal.shift.to : v > goal.shift.to) return false; }
+  return true;
 }
-// Heure à laquelle les jauges actives de l'étape seront vides (l'étape est alors terminée)
-function gaugesEmptyAt(enc) {
+// Avance la simulation de n paliers. Renvoie false si plus rien ne bouge.
+function tickN(sim, act, n, goal, t0) {
+  for (let i = 0; i < n; i++) {
+    let moved = false;
+    for (const k of act) {
+      const v = sim.g[k]; if (!(v > 0)) continue;
+      const r = XP_TIERS.find(([f]) => v > f)[1], c = Math.min(TICK * r, v);
+      sim.g[k] = v - c; moved = true;
+      if (k === 'S+' || k === 'S-') { const d = k === 'S+' ? c : -c; for (const e of [sim.lo, sim.hi]) e.s = Math.max(-5000, Math.min(5000, e.s + d)); }
+      else for (const e of [sim.lo, sim.hi]) if (inZone(k, e.s)) e[k] = Math.min(FERT_MAX, e[k] + c);
+    }
+    sim.t += TICK * 1000;
+    if (goal && sim.doneAt == null && goalMet(sim, goal)) sim.doneAt = sim.t;
+    if (!moved) return false;
+  }
+  return true;
+}
+// Point de reprise d'un enclos (lots créés avant la simulation : reconstruit à partir de l'étape en cours)
+export function checkpoint(enc) {
+  if (enc.sim) return enc.sim;
+  const g = Object.fromEntries(FERT_GAUGES.map(k => [k, enc.g?.[k]?.v ?? 0]));
+  if (!enc.lot) return { t: 0, g, lo: { s: 0, E: 0, M: 0, A: 0 }, hi: { s: 0, E: 0, M: 0, A: 0 }, doneAt: null };
+  const lot = enc.lot, b = BANDS[lot.band], steps = lotSteps(lot.band);
+  const st = { E: 0, M: 0, A: 0 };
+  steps.forEach((x, i) => { if (i + 1 < lot.step) for (const d of x.gauges) if (d.g in st) st[d.g] = FERT_MAX; });
+  for (const d of steps[lot.step - 1].gauges) if (d.g !== 'XP' && !enc.g?.[d.g]) g[d.g] = d.dose;
+  const sh = lot.step > 2 ? (b.sign < 0 ? b.shift : -b.shift) : 0;
+  return { t: lot.stepStart, g, lo: { s: b.lo + sh, ...st }, hi: { s: b.hi + sh, ...st }, doneAt: null };
+}
+// État simulé d'un enclos à l'instant `now` (mémorisé par objet enclos)
+const SIMC = new WeakMap();
+export function simulate(enc, now) {
+  const key = Math.floor(now / 10000);
+  const c = SIMC.get(enc); if (c && c.key === key) return c.sim;
+  const cp = checkpoint(enc), sim = cloneSim(cp);
+  if (enc.lot) {
+    const goal = stepGoal(enc.lot.band, enc.lot.step);
+    if (sim.doneAt == null && goalMet(sim, goal)) sim.doneAt = sim.t;
+    const n = Math.max(0, Math.floor((now - sim.t) / (TICK * 1000)));
+    if (!tickN(sim, activeGauges(enc), n, goal)) sim.t = cp.t + n * TICK * 1000;
+  } else sim.t = now;
+  SIMC.set(enc, { key, sim });
+  return sim;
+}
+export const gaugeNow = (enc, g, now) => simulate(enc, now).g[g] ?? 0;
+// Fige l'état simulé à `now` comme nouveau point de reprise (avant toute modification)
+export function settle(enc, now) {
+  const sim = cloneSim(simulate(enc, now));
+  sim.t = now; enc.sim = sim; delete enc.g; SIMC.delete(enc);
+  return sim;
+}
+export const invalidate = enc => SIMC.delete(enc);
+// Quand l'objectif de l'étape sera atteint, en gardant les jauges actives telles quelles
+function forecast(enc, sim, goal) {
+  const f = cloneSim(sim), act = activeGauges(enc);
+  for (let guard = 0; guard < 40000; guard += 200) {
+    if (f.doneAt != null) return { at: f.doneAt };
+    if (!tickN(f, act, 200, goal)) return f.doneAt != null ? { at: f.doneAt } : { at: null };
+  }
+  return { at: null };
+}
+// Pourquoi l'objectif ne peut plus avancer
+function blockReason(enc, sim, goal) {
   const act = activeGauges(enc);
-  if (!act.length) return null;
-  return Math.max(...act.map(g => { const r = gaugeRec(enc, g); return r.at + xpTimeFor(r.v, r.v) * 1000; }));
+  for (const g of goal.stats) {
+    if (Math.min(sim.lo[g], sim.hi[g]) >= FERT_MAX) continue;
+    const label = { E: 'Endurance', M: 'Maturité', A: 'Amour' }[g];
+    if (!act.includes(g)) return `${label} désactivée`;
+    if (!(sim.g[g] > 0)) return `jauge ${label} vide`;
+    const lacking = FERT_MAX - Math.min(sim.lo[g], sim.hi[g]);
+    if ([sim.lo, sim.hi].some(e => !inZone(g, e.s))) return `${label} : montures hors de sa plage`;
+    return `jauge ${label} insuffisante : il manque ${Math.round(lacking - sim.g[g]).toLocaleString('fr-FR')}`;
+  }
+  if (goal.shift) {
+    const k = goal.shift.dir > 0 ? 'S+' : 'S-', label = goal.shift.dir > 0 ? 'Sérénité +' : 'Sérénité −';
+    if (!act.includes(k)) return `${label} désactivée`;
+    if (!(sim.g[k] > 0)) return `jauge ${label} vide`;
+  }
+  return 'aucune jauge utile active';
 }
 
 // État de l'étape en cours d'un enclos
@@ -177,9 +257,11 @@ export function stepStatus(enc, now, settings) {
   if (!lot) return null;
   const steps = lotSteps(lot.band), st = steps[lot.step - 1];
   const elapsed = (now - lot.stepStart) / 1000;
-  const readyAt = gaugesEmptyAt(enc) ?? lot.stepStart + st.dur * 1000;
-  const fertDone = now >= readyAt;
-  const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, (readyAt - now) / 1000) };
+  const sim = simulate(enc, now), goal = stepGoal(lot.band, lot.step);
+  const fertDone = sim.doneAt != null;
+  const fc = fertDone ? { at: sim.doneAt } : forecast(enc, sim, goal);
+  const readyAt = fc.at, blocked = !fertDone && readyAt == null ? blockReason(enc, sim, goal) : null;
+  const out = { step: lot.step, st, elapsed, fertDone, readyAt, blocked, remaining: readyAt == null ? Infinity : Math.max(0, (readyAt - now) / 1000) };
   if (xpActive(enc)) {
     const xpT0 = lot.xpFrom ?? lot.stepStart, xel = Math.max(0, (now - xpT0) / 1000);
     const nowXp = xpDrain(enc.xpGauge, xel).consumed;
@@ -195,31 +277,36 @@ export function stepStatus(enc, now, settings) {
   }
   return out;
 }
-// Avancement estimé d'un lot : jauges des montures (la plus lente du lot), sérénité, jauge XP de l'enclos.
-// Les jauges de l'enclos versent 1 point par seconde ; la Maturité de l'étape 2 ne monte qu'une fois la monture
-// entrée dans sa plage, d'où le retard (dose - 20 000) pour la plus éloignée.
+// Avancement d'un lot : gains de la monture la plus lente, sérénité du groupe, niveaux
 export function lotProgress(enc, now, settings) {
   const lot = enc.lot; if (!lot) return null;
-  const st = stepStatus(enc, now, settings), steps = lotSteps(lot.band), b = BANDS[lot.band];
-  const val = { E: 0, M: 0, A: 0 };
-  // durée réelle de l'étape : jusqu'à ce que ses jauges soient vides (tient compte des corrections)
-  const dur = Math.max(1, (st.readyAt - lot.stepStart) / 1000), frac = Math.min(1, Math.max(0, st.elapsed / dur));
-  steps.forEach((s, i) => {
-    for (const g of s.gauges) if (g.g in val) {
-      if (i + 1 < lot.step) val[g.g] = FERT_MAX;
-      else if (i + 1 === lot.step) val[g.g] = Math.max(0, Math.min(FERT_MAX, Math.floor((frac * dur - Math.max(0, dur - FERT_MAX)) / 10) * 10));
-    }
-  });
-  const moved = lot.step > 2 ? b.shift : lot.step === 2 ? Math.min(b.shift, Math.floor(st.elapsed / 10) * 10) : 0;
-  const d = b.sign < 0 ? moved : -moved;
-  const target = bandAfterLot(lot.band);
+  const st = stepStatus(enc, now, settings), b = BANDS[lot.band], sim = simulate(enc, now);
+  const val = { E: Math.min(sim.lo.E, sim.hi.E), M: Math.min(sim.lo.M, sim.hi.M), A: Math.min(sim.lo.A, sim.hi.A) };
+  const goal = stepGoal(lot.band, lot.step), target = bandAfterLot(lot.band);
+  const moved = Math.abs(sim.lo.s - b.lo);
+  const parts = goal.stats.map(g => val[g] / FERT_MAX);
+  if (goal.shift) parts.push(Math.min(1, moved / b.shift));
   return {
-    st, val, ser: [b.lo + d, b.hi + d], serTarget: target, serMoving: lot.step === 2 && moved < b.shift,
-    stepFrac: frac,
+    st, val, ser: [sim.lo.s, sim.hi.s], serTarget: target, serMoving: lot.step === 2 && moved < b.shift,
+    stepFrac: st.fertDone ? 1 : Math.min(...parts, 1),
     xpGauge: st.xp ? st.xp.gaugeNow : enc.xpGauge,
     lv: xpLevels(enc, st, settings),
-    shiftDone: moved, shift: b.shift, bandFrom: lot.band, bandTo: bandOf(target[0]),
+    shiftDone: Math.min(moved, b.shift), shift: b.shift, bandFrom: lot.band, bandTo: bandOf(target[0]),
   };
+}
+// Ce qu'il faut dans chaque jauge pour l'étape `step` : ce qui manque à la monture la plus lente, plus la marge
+// d'entrée dans la plage (Maturité de l'étape 2), et le déplacement de sérénité restant
+export function stepNeeds(enc, band, step, now) {
+  const lot = enc.lot;
+  const sim = lot ? simulate(enc, now) : null, b = BANDS[band];
+  return lotSteps(band)[step - 1].gauges.map(d => {
+    if (d.g === 'XP') return { g: 'XP' };
+    const have = sim ? sim.g[d.g] : (checkpoint(enc).g[d.g] ?? 0);
+    let target = d.dose;
+    if (sim && d.g in ZONES) target = Math.max(0, FERT_MAX - Math.min(sim.lo[d.g], sim.hi[d.g])) + Math.max(0, d.dose - FERT_MAX);
+    if (sim && (d.g === 'S+' || d.g === 'S-')) target = Math.max(0, b.shift - Math.abs(sim.lo.s - b.lo));
+    return { g: d.g, dose: target, have, pour: Math.max(0, target - have) };
+  });
 }
 // Niveaux du lot : au départ, maintenant, à la fin de l'étape (fenêtre de 12 h) et à la fécondation
 function xpLevels(enc, st, settings) {

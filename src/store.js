@@ -1,6 +1,7 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
 import { TYPES, OPTI_PRICES_DEFAULT, FUELS, bandOf } from './data.js';
-import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE } from './engine.js';
+import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds } from './engine.js';
+import { BANDS } from './data.js';
 
 export const STORAGE_KEY = 'elevage-dofus-v1';
 
@@ -25,14 +26,13 @@ const clone = o => (typeof structuredClone === 'function' ? structuredClone(o) :
 const newMount = (s, m) => ({ id: s.nextId++, state: 'fertile', loc: 0, level: 1, xp: 0, band: null, ...m });
 const log = (s, now, text) => { s.log.unshift({ ts: now, text }); s.log.length = Math.min(s.log.length, 200); };
 
-// Fige les jauges de l'enclos à leur valeur à l'instant `at` (fin ou annulation d'un lot)
-function freezeGauges(enc, at) { enc.g = Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, at), at }])); delete enc.active; }
-// Fige les jauges de l'enclos à leur valeur actuelle, puis verse les doses de l'étape `step` (jauges vides au départ)
-function pourStep(enc, band, step, at) {
-  const g = {};
-  for (const k of FERT_GAUGES) g[k] = { v: enc.lot || enc.g ? gaugeNow(enc, k, at) : 0, at };
-  for (const d of lotSteps(band)[step - 1].gauges) if (d.g !== 'XP') g[d.g] = { v: d.dose, at };
-  enc.g = g; delete enc.active;
+// Fige l'enclos à l'instant `at` (fin ou annulation d'un lot) : les jauges gardent ce qu'il en reste
+function freezeGauges(enc, at) { settle(enc, at); enc.sim.doneAt = null; delete enc.active; invalidate(enc); }
+// Verse ce qu'il faut pour l'étape `step` (les jauges déjà remplies au-delà ne sont pas vidées)
+function pourStep(enc, step, at) {
+  const needs = stepNeeds(enc, enc.lot.band, step, at);
+  for (const n of needs) if (n.g !== 'XP') enc.sim.g[n.g] = Math.max(enc.sim.g[n.g] || 0, n.dose);
+  enc.sim.doneAt = null; delete enc.active; invalidate(enc);
 }
 export function act(state, type, p = {}, now = Date.now()) {
   const s = clone(state);
@@ -67,8 +67,12 @@ export function act(state, type, p = {}, now = Date.now()) {
       for (const m of ms) m.loc = p.n;
       const fill = xpRefill(enc.xpGauge, s.settings.xpFuel);
       enc.xpGauge = fill.after;
+      const left = checkpoint(enc).g, b = BANDS[p.band];
       enc.lot = { band: p.band, ids: [...ids], step: 1, stepStart: now, xp: 0, xp0: Math.min(...ms.map(m => m.xp || 0)), startedAt: now };
-      { const keep = enc.lot; enc.lot = null; pourStep(enc, p.band, 1, now); enc.lot = keep; }
+      // montures neuves : jauges à 0, sérénité dans la bande ; l'enclos garde ce qui restait dans ses jauges
+      enc.sim = { t: now, g: { ...left }, lo: { s: b.lo, E: 0, M: 0, A: 0 }, hi: { s: b.hi, E: 0, M: 0, A: 0 }, doneAt: null };
+      delete enc.g; invalidate(enc);
+      pourStep(enc, 1, now);
       log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
       break;
     }
@@ -81,8 +85,9 @@ export function act(state, type, p = {}, now = Date.now()) {
         lot.xp += d.consumed; enc.xpGauge = d.level;
       }
       if (lot.step < 3) {
-        pourStep(enc, lot.band, lot.step + 1, at);
+        settle(enc, at);
         lot.step++; lot.stepStart = at; delete lot.xpFrom;
+        pourStep(enc, lot.step, at);
         if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
         log(s, at, `Enclos ${p.n} : étape ${lot.step}`);
       } else {
@@ -92,7 +97,7 @@ export function act(state, type, p = {}, now = Date.now()) {
           m.level = p.level || levelFromXp(m.xp); m.band = bandOf(lo);
         }
         log(s, at, `Enclos ${p.n} : lot terminé, ${lot.ids.length} montures fécondes`);
-        freezeGauges(enc, at); enc.lot = null;
+        freezeGauges(enc, at); enc.lot = null; invalidate(enc);
       }
       break;
     }
@@ -100,29 +105,28 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (!enc.lot) break;
       for (const m of s.mounts.filter(m => enc.lot.ids.includes(m.id))) m.loc = 0;
       log(s, now, `Enclos ${p.n} : montures retirées`);
-      freezeGauges(enc, now); enc.lot = null;
+      freezeGauges(enc, now); enc.lot = null; invalidate(enc);
       break;
     }
     case 'setStep': {
       if (!enc.lot) break;
+      settle(enc, now);
       if (enc.lot.step !== p.step) delete enc.lot.xpFrom;
       enc.lot.step = p.step; enc.lot.stepStart = p.stepStart ?? enc.lot.stepStart;
-      // l'étape corrigée repart avec ses doses, versées à son heure de début
-      enc.g = { ...(enc.g || {}) };
-      for (const d of lotSteps(enc.lot.band)[p.step - 1].gauges) if (d.g !== 'XP') enc.g[d.g] = { v: d.dose, at: enc.lot.stepStart };
+      pourStep(enc, p.step, now);
       break;
     }
     case 'toggleGauge': {
       // Active ou désactive une jauge (2 actives au plus). On fige d'abord tout à l'instant présent.
       const cur = [...activeSet(enc)], on = cur.includes(p.g);
       if (!on && cur.length >= MAX_ACTIVE) break;
-      enc.g = Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, now), at: now }]));
+      settle(enc, now);
       if (enc.lot && xpActive(enc)) {
         const from = enc.lot.xpFrom ?? enc.lot.stepStart, d = xpDrain(enc.xpGauge, Math.max(0, (now - from) / 1000));
         enc.lot.xp += d.consumed; enc.xpGauge = d.level;
       }
       if (enc.lot) enc.lot.xpFrom = now;
-      enc.active = on ? cur.filter(g => g !== p.g) : [...cur, p.g];
+      enc.active = on ? cur.filter(g => g !== p.g) : [...cur, p.g]; invalidate(enc);
       log(s, now, `Enclos ${p.n} : jauge ${p.g} ${on ? 'désactivée' : 'activée'}`);
       break;
     }
@@ -138,13 +142,18 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (!enc.lot || enc.lot.ids.length >= 10) break;
       const m = s.mounts.find(x => !x.loc && x.state === 'fertile' && x.type === p.type && x.sex === p.sex && (x.band ?? -1) === (p.band ?? -1));
       if (!m) break;
+      // une monture neuve repart de zéro : le groupe est aussi lent qu'elle
+      settle(enc, now);
+      for (const e of [enc.sim.lo, enc.sim.hi]) { e.E = 0; e.M = 0; e.A = 0; }
+      if (m.band != null) { enc.sim.lo.s = Math.min(enc.sim.lo.s, BANDS[m.band].lo); enc.sim.hi.s = Math.max(enc.sim.hi.s, BANDS[m.band].hi); }
+      enc.sim.doneAt = null; invalidate(enc);
       m.loc = p.n; enc.lot.ids.push(m.id);
       log(s, now, `Enclos ${p.n} : ${TYPES[m.type].name} ${m.sex === 'M' ? '♂' : '♀'} ajouté depuis l'étable`);
       break;
     }
     case 'setGauge': {
-      enc.g = { ...(enc.g || Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, now), at: now }]))) };
-      enc.g[p.g] = { v: Math.max(0, Math.min(200000, p.value)), at: now };
+      settle(enc, now);
+      enc.sim.g[p.g] = Math.max(0, Math.min(200000, p.value)); invalidate(enc);
       log(s, now, `Enclos ${p.n} : jauge ${p.g} à ${p.value}`);
       break;
     }

@@ -130,7 +130,7 @@ test('recharge de la jauge XP en cours d\'étape : XP encaissée, consommation r
   assert.ok(Math.abs(st.xp.now) < 1);
 });
 
-test('jauges de l\'enclos : la jauge active se vide, l\'étape est prête quand elle est vide, une correction décale l\'échéance', async () => {
+test('jauges de l\'enclos : la jauge active se vide, l\'étape est prête quand les montures atteignent 20 000', async () => {
   const { act, newState } = await import('../src/store.js');
   const { stepStatus, gaugeNow } = await import('../src/engine.js');
   const t0 = Date.UTC(2026, 11, 1, 8);
@@ -140,8 +140,14 @@ test('jauges de l\'enclos : la jauge active se vide, l\'étape est prête quand 
   const e = () => s.enclos[0];
   assert.equal(gaugeNow(e(), 'A', t0 + 1000e3), 19000);
   assert.equal(stepStatus(e(), t0, s.settings).readyAt, t0 + 20000e3);
+  // jauge corrigée à 5 000 : les montures (1 000 d'Amour) plafonneront à 6 000, l'étape est bloquée
   s = act(s, 'setGauge', { n: 1, g: 'A', value: 5000 }, t0 + 1000e3);
-  assert.equal(stepStatus(e(), t0 + 1000e3, s.settings).readyAt, t0 + 6000e3);
+  let st = stepStatus(e(), t0 + 1000e3, s.settings);
+  assert.equal(st.readyAt, null);
+  assert.match(st.blocked, /^jauge Amour insuffisante/);
+  // rechargée à 19 000 : prête quand les montures atteignent 20 000
+  s = act(s, 'setGauge', { n: 1, g: 'A', value: 19000 }, t0 + 1000e3);
+  assert.equal(stepStatus(e(), t0 + 1000e3, s.settings).readyAt, t0 + 20000e3);
   assert.equal(gaugeNow(e(), 'E', t0 + 1000e3), 0);         // inactive : ne bouge pas
 });
 
@@ -166,4 +172,32 @@ test('jauges : 2 actives au plus, une jauge désactivée ne bouge plus, l\'XP d�
   s = act(s, 'lotRemove', { n: 1, type: 'muldo:Doré', sex: 'M' }, t0);
   assert.deepEqual(s.enclos[0].lot.ids, [2]);
   assert.equal(s.mounts.find(m => m.id === 1).loc, 0);
+});
+
+test('gains réels : jauge hors de sa plage = aucun gain, Maturité gagnée en avance déduite de l\'étape 2', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepStatus, lotProgress, stepNeeds } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 2, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 2, ids: [1] }, t0);      // B3 (-2000 à -1) : Endurance + XP
+  const e = () => s.enclos[0];
+  // Cas 1 : Endurance coupée, Maturité activée à sa place (XP reste) → l'étape 1 est bloquée, pas « prête »
+  s = act(s, 'toggleGauge', { n: 1, g: 'E' }, t0 + 1000e3);
+  s = act(s, 'toggleGauge', { n: 1, g: 'M' }, t0 + 1000e3);
+  let st = stepStatus(e(), t0 + 1000e3, s.settings);
+  assert.equal(st.fertDone, false);
+  assert.equal(st.blocked, 'Endurance désactivée');
+  // Maturité versée (10 000) : les montures en gagnent, l'Endurance reste à 1 000
+  s = act(s, 'setGauge', { n: 1, g: 'M', value: 10000 }, t0 + 1000e3);
+  let pr = lotProgress(e(), t0 + 11000e3, s.settings);
+  assert.equal(pr.val.E, 1000);
+  assert.equal(pr.val.M, 10000);
+  // On revient à l'Endurance : l'étape 2 ne demandera que la Maturité manquante (+ marge d'entrée)
+  s = act(s, 'toggleGauge', { n: 1, g: 'M' }, t0 + 11000e3);
+  s = act(s, 'toggleGauge', { n: 1, g: 'E' }, t0 + 11000e3);
+  st = stepStatus(e(), t0 + 11000e3, s.settings);
+  assert.equal(st.readyAt, t0 + 30000e3);                        // 19 000 restants dans la jauge d'Endurance
+  const m = stepNeeds(e(), 2, 2, t0 + 30000e3).find(n => n.g === 'M');
+  assert.equal(m.dose, 10000);                                    // 20 000 − 10 000 (B3 : pas de marge)
 });

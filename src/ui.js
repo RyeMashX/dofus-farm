@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -73,12 +73,16 @@ function gaugeInstr(gauge, enc, refillFrom) {
     const fuels = f.parts.map(p => fuelItems(p.pts, p.fuel, 'XP')).join('<span class="fi-p">+</span>');
     return `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><b class="gl-v">${fmtInt(f.cap)}</b><span class="gl-f">${fuels || '<span class="muted small">déjà pleine</span>'}${cur > 0 ? `<span class="muted small gl-c" title="Valeur actuelle de la jauge XP de l'enclos">actuelle ${fmtInt(cur)}</span>` : ''}</span></div>`;
   }
-  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(gauge.dose)}</b><span class="gl-f">${fuelItems(gauge.dose, 'extrait', gauge.g)}</span></div>`;
+  // remplir jusqu'à `dose` ; la jauge contient déjà `have`, il faut verser `pour`
+  const have = gauge.have || 0, pour = gauge.pour ?? gauge.dose;
+  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(gauge.dose)}</b><span class="gl-f">${pour > 0 ? fuelItems(pour, 'extrait', gauge.g) : '<span class="muted small">déjà assez</span>'}${have > 0 ? `<span class="muted small gl-c" title="Ce qui reste dans la jauge de l'enclos">actuelle ${fmtInt(Math.round(have))}</span>` : ''}</span></div>`;
 }
 function stepInstr(enc, fromStep, toStep, refillFrom) {
-  const lot = enc.lot, steps = lotSteps(lot ? lot.band : toStep.band);
-  const off = fromStep ? steps[fromStep - 1].gauges.map(g => gChip(g.g)).join('') : '';
-  const on = toStep.gauges.map(g => gaugeInstr(g, enc, refillFrom)).join('');
+  const band = enc.lot ? enc.lot.band : toStep.band;
+  const needs = Object.fromEntries(stepNeeds(enc, band, toStep.n, Date.now()).map(n => [n.g, n]));
+  const want = toStep.gauges.map(g => g.g);
+  const off = fromStep ? activeSet(enc).filter(g => !want.includes(g)).map(g => gChip(g)).join('') : '';
+  const on = toStep.gauges.map(g => gaugeInstr(g.g === 'XP' ? g : { ...g, ...needs[g.g] }, enc, refillFrom)).join('');
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
 const filterHint = band => `<span class="flt-s"><span class="muted">Dans l'étable, filtre Sérénité</span><span class="fg" title="Sérénité actuelle des montures à placer"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
@@ -113,6 +117,9 @@ function viewTaches(c) {
   const out = [];
   const ready = c.encs.filter(e => e.lot && c.status[e.n].fertDone);
   for (const e of ready) out.push(stepCard(e, c));
+  for (const e of c.encs.filter(e => e.lot && c.status[e.n].blocked)) out.push(`<div class="card late"><div class="title"><h2>Enclos ${e.n} · étape ${c.status[e.n].step} bloquée</h2><span class="badge bad">bloquée</span></div>
+    <p class="warnline">⚠ ${esc(c.status[e.n].blocked)}.</p><p class="note">Active la bonne jauge ou recharge-la dans l'onglet Enclos.</p>
+    <div class="row"><button class="secondary small" data-act="goto" data-view="enclos">Ouvrir Enclos</button></div></div>`);
   if (c.pr.couples.length) {
     out.push(`<div class="card"><div class="title"><h2>Accouplements possibles</h2><span class="badge ok">${c.pr.couples.length}</span></div>
       ${c.pr.couples.slice(0, 3).map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}
@@ -121,7 +128,7 @@ function viewTaches(c) {
   for (const l of c.lots) out.push(lotCard(l, c));
   if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages utiles</h2><span class="badge info">${c.clones.length}</span></div>
     <p class="note">Des montures stériles peuvent redevenir utiles par clonage.</p><button class="link" data-act="goto" data-view="recyclage">Ouvrir Recyclage</button></div>`);
-  const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
+  const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone && c.status[e.n].readyAt != null).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
   if (busy.length) out.push(echeances(busy, c));
   if (!out.length) out.push(`<div class="card"><h2>Rien à faire pour l'instant</h2><p class="note">Commence par saisir des captures dans l'onglet Capture.</p></div>`);
   return out.join('');
@@ -246,8 +253,8 @@ function lotView(e, c) {
     </div><div class="lvfin" title="Niveau prévu à la fécondation (jauge vidée à chaque étape d'XP)"><b>${L.final}</b><span>fécondation</span></div></div></div>`;
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
     ${encGauges(e, c)}
-    <div class="lotbox"><div class="lotbox-h"><b>Montures</b><span class="muted small">${e.lot.ids.length}</span><span class="spacer"></span><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
-      <div class="row small"><span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span></div>
+    <div class="lotbox"><div class="lotbox-h"><b>Montures</b><span class="muted small">${e.lot.ids.length}</span><span class="spacer"></span><span class="badge ${st.blocked ? 'bad' : st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+      <div class="row small">${st.blocked ? `<span class="warnline" style="margin:0">⚠ Bloquée : ${esc(st.blocked)}</span>` : `<span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span>`}</div>
       ${frise}
       <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
       ${ui.open === 'mm' + e.n ? lotEdit(e) : groupTiles(e.lot.ids)}
@@ -704,7 +711,7 @@ function render() {
   main.innerHTML = VIEWS[ui.view](c);
   (root.scrollingElement || document.documentElement).scrollTop = scroll;
   root.body.className = 'view-' + ui.view + (root !== document ? ' pip' : '');
-  const readyN = c.encs.filter(e => e.lot && c.status[e.n].fertDone).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0);
+  const readyN = c.encs.filter(e => e.lot && (c.status[e.n].fertDone || c.status[e.n].blocked)).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0);
   for (const b of root.querySelectorAll('#tabs button')) {
     b.classList.toggle('on', b.dataset.view === ui.view);
     if (b.dataset.view === 'taches') b.innerHTML = 'Tâches' + (readyN ? `<span class="cnt">${readyN}</span>` : '');
