@@ -351,19 +351,31 @@ function etableCard(c) {
   };
   const foot = `<div class="eg-sep"></div><div class="eg-r eg-f"><div class="eg-t"><span class="nm">Total</span></div>${cols.map(col => cell(all.filter(col.f), col, 'f')).join('')}${cell(all, { t: 'Total' }, 's')}</div>`;
   const n = cnt(all);
-  return `<div class="card"><div class="title"><h2 style="white-space:nowrap">Étable · ${SPECIES[sp].plural} <span class="muted small" style="font-weight:500">${all.length} · <span class="sex-F">${n.F} ♀</span> <span class="sex-M">${n.M} ♂</span></span></h2><button class="small secondary" data-act="toggle" data-k="addm">Corriger</button></div>
-    ${ui.open === 'addm' ? addMountForm() : ''}
+  return `<div class="card"><div class="title"><h2 style="white-space:nowrap">Étable · ${SPECIES[sp].plural} <span class="muted small" style="font-weight:500">${all.length} · <span class="sex-F">${n.F} ♀</span> <span class="sex-M">${n.M} ♂</span></span></h2><button class="small ${ui.open === 'addm' ? 'primary' : 'secondary'}" data-act="toggle" data-k="addm">${ui.open === 'addm' ? 'Terminer' : 'Modifier'}</button></div>
     ${types.length ? `<div class="eg" style="${grid}">${head}${types.map(row).join('')}${foot}</div>
-` : '<p class="note">Étable vide.</p>'}</div>`;
+` : '<p class="note">Étable vide.</p>'}${ui.open === 'addm' ? etableEdit() : ''}</div>`;
 }
-function addMountForm() {
-  const sp = S.settings.species;
-  return `<div class="form"><div class="row small"><select id="amt">${typeOptions(sp, 10, null)}</select>
-    <select id="ams"><option value="M">♂</option><option value="F">♀</option></select>
-    <select id="amst"><option value="fertile">fertile</option><option value="feconde">féconde</option><option value="sterile">stérile</option></select>
-    <select id="amb">${bandOptions(null)}</select><label>niv <input class="num tiny" type="number" id="aml" value="1" min="1" max="200"></label>
-    <label>× <input class="num tiny" type="number" id="amn" value="1" min="1"></label></div>
-    <div class="row"><button class="small primary" data-act="addMount">Ajouter</button><button class="small danger" data-act="removeMounts">Retirer</button><span class="muted small">Pour corriger l'étable. Les captures se saisissent dans Capture.</span></div></div>`;
+// Modifier l'étable : retirer des montures (une à la fois) ou en créer de nouvelles
+function etableEdit() {
+  const sp = S.settings.species, groups = {};
+  for (const m of S.mounts) if (!m.loc && TYPES[m.type]?.sp === sp)
+    (groups[`${m.state}|${m.type}|${m.sex}|${m.band ?? ''}`] ||= { state: m.state, type: m.type, sex: m.sex, band: m.band ?? null, n: 0, lv: [] }).n++, groups[`${m.state}|${m.type}|${m.sex}|${m.band ?? ''}`].lv.push(m.level || 1);
+  const ST = [['fertile', 'Fertiles'], ['feconde', 'Fécondes'], ['sterile', 'Stériles']];
+  const sec = ([st, lbl]) => {
+    const gs = Object.values(groups).filter(g => g.state === st).sort((a, b) => (a.band ?? 9) - (b.band ?? 9) || a.type.localeCompare(b.type) || a.sex.localeCompare(b.sex));
+    if (!gs.length) return '';
+    const n = gs.reduce((t, g) => t + g.n, 0);
+    return `<details class="det"${st === 'fertile' ? ' open' : ''}><summary>${lbl} · ${n}</summary><div class="tiles wide">${gs.map(g => mtile(g.type,
+      `${sexN(g.n, g.sex)}<button class="small secondary" data-act="etRemove" data-type="${g.type}" data-sex="${g.sex}" data-state="${g.state}" data-band="${g.band ?? ''}" title="Retirer une monture de l'étable">Retirer</button>`,
+      '', '', [g.band == null ? (st === 'fertile' ? 'sérénité ?' : '') : `B${g.band + 1}`, st !== 'fertile' ? `niv ${Math.max(...g.lv)}` : ''].filter(Boolean).join(' · '))).join('')}</div></details>`;
+  };
+  const seg = (id, opts, sel) => `<span class="fg seg-in" data-seg="${id}">${opts.map(([v, l]) => `<button type="button" class="${v === sel ? 'on' : ''}" data-act="segPick" data-seg="${id}" data-v="${v}">${l}</button>`).join('')}</span>`;
+  const f = ui.newM ||= { sex: 'M', state: 'fertile' };
+  const create = `<div class="form"><div class="sec-h" style="margin:0 0 6px">Créer des montures</div>
+    <div class="row small"><select id="amt">${typeOptions(sp, 10, f.type)}</select>${seg('sex', [['M', '<b class="sex-M">♂</b>'], ['F', '<b class="sex-F">♀</b>']], f.sex)}${seg('state', [['fertile', 'fertile'], ['feconde', 'féconde'], ['sterile', 'stérile']], f.state)}</div>
+    <div class="row small"><select id="amb">${bandOptions(f.band ?? null)}</select><label>niv <input class="num tiny" type="number" id="aml" value="${f.level || 1}" min="1" max="200"></label><label>quantité <input class="num tiny" type="number" id="amn" value="1" min="1" max="50"></label><button class="small primary" data-act="addMount">Créer</button></div>
+    <p class="note">Pour une correction. Les nouvelles captures se saisissent plutôt par le scan ou dans Capture.</p></div>`;
+  return `<div class="et-edit">${ST.map(sec).join('') || '<p class="note">Étable vide.</p>'}${create}</div>`;
 }
 
 // ---- Onglet Scan ---------------------------------------------------------------------------
@@ -807,16 +819,19 @@ function onClick(ev) {
       save(S); render(); $('#capmsg').textContent = `${total} captures enregistrées.`; done(`${total} captures enregistrées`);
       break;
     }
+    case 'segPick': { (ui.newM ||= {})[t.dataset.seg] = t.dataset.v; ui.newM.type = $('#amt')?.value; render(); break; }
     case 'addMount': {
-      const nb = Math.max(1, +$('#amn').value || 1), band = $('#amb').value;
+      const nb = Math.max(1, Math.min(50, +$('#amn').value || 1)), band = $('#amb').value, f = ui.newM || { sex: 'M', state: 'fertile' };
+      const type = $('#amt').value, level = +$('#aml').value || 1;
+      Object.assign(f, { type, band: band === '' ? null : +band, level });
       undoStack.push(S);
-      for (let i = 0; i < nb; i++) S = act(S, 'addMount', { type: $('#amt').value, sex: $('#ams').value, state: $('#amst').value, band: band === '' ? null : +band, level: +$('#aml').value || 1 });
-      save(S); ui.open = null; render(); break;
+      for (let i = 0; i < nb; i++) S = act(S, 'addMount', { type, sex: f.sex, state: f.state, band: band === '' ? null : +band, level });
+      save(S); render(); done(`${nb} ${TYPES[type].name} ${f.sex === 'M' ? '♂' : '♀'} créée${nb > 1 ? 's' : ''}`); break;
     }
-    case 'removeMounts': {
-      const band = $('#amb').value;
-      run('removeMounts', { type: $('#amt').value, sex: $('#ams').value, state: $('#amst').value, band: band === '' ? null : +band, n: Math.max(1, +$('#amn').value || 1) });
-      ui.open = null; render(); break;
+    case 'etRemove': {
+      const d = t.dataset;
+      run('removeMounts', { type: d.type, sex: d.sex, state: d.state, band: d.band === '' ? null : +d.band, n: 1 });
+      done(`${TYPES[d.type].name} ${d.sex === 'M' ? '♂' : '♀'} retirée de l'étable`); break;
     }
     case 'toggleCreated': {
       const k = t.dataset.k, v = !(S.created || {})[k];

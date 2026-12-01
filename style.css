@@ -418,3 +418,10 @@ table.capt th .small { font-size: 9.5px; }
 .gsw:disabled { cursor: not-allowed; }
 .gsw.on .g { opacity: 1; filter: none; }
 .tiles > details { grid-column: 1 / -1; }
+
+/* Étable en mode modification */
+.et-edit { margin-top: 6px; }
+.seg-in > button { border: 0; border-radius: 0; background: transparent; padding: 3px 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.seg-in > button + button { border-left: 1px solid var(--line); }
+.seg-in > button.on { background: var(--accent); color: var(--accent-text); }
+.seg-in > button.on b { color: var(--accent-text); }

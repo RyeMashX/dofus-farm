@@ -186,9 +186,10 @@ export function act(state, type, p = {}, now = Date.now()) {
       break;
     }
     case 'removeMounts': {
-      const match = s.mounts.filter(m => m.type === p.type && m.sex === p.sex && m.state === p.state && !m.loc && (p.band == null || m.band === p.band));
+      const match = s.mounts.filter(m => m.type === p.type && m.sex === p.sex && m.state === p.state && !m.loc && (m.band ?? null) === (p.band ?? null));
       const drop = new Set(match.slice(-(p.n || 1)).map(m => m.id));
       s.mounts = s.mounts.filter(m => !drop.has(m.id));
+      if (drop.size) log(s, now, `${drop.size} ${TYPES[p.type].name} ${p.sex === 'M' ? '♂' : '♀'} retirée(s) de l'étable`);
       break;
     }
     case 'extract': { s.mounts = s.mounts.filter(m => m.id !== p.id); s.stats.extractions++; break; }
