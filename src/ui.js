@@ -233,11 +233,17 @@ function lotView(e, c) {
     <div class="sl-tk">${[-5000, -2000, 0, 2000, 5000].map(v => `<span style="left:${X(v)}">${v === 0 ? 0 : (v / 1000) + ' k'}</span>`).join('')}</div></div>`;
   // XP : niveau actuel, fin d'étape et fécondation sur une même barre ; jauge de l'enclos en dessous
   const L = pr.lv, span = Math.max(1, L.final - L.start), P = v => pctW(v - L.start, span);
-  const xpb = `<div class="blk"><div class="blk-h">${gChip('XP')}<span class="bl-n">Niveau</span><span class="spacer"></span>
-      <span class="lv"><span class="muted">actuel</span> <b>${L.now}</b></span>${L.xpStep && L.endStep > L.now ? `<span class="lv"><span class="muted">jauge vide</span> <b>${L.endStep}</b></span>` : ''}<span class="lv"><span class="muted">fécondation</span> <b class="lv-f">${L.final}</b></span></div>
-    <div class="lvb"><i class="lvb-e" style="width:${P(L.endStep)}"></i><i class="lvb-n" style="width:${P(L.now)}"></i></div>
-    <div class="lvt"><span>${L.start}</span><span>${L.final}</span></div>
-    </div>`;
+  // Les niveaux sont posés sur la barre : « actuel » au-dessus de la partie pleine, « jauge vide » sous la fin
+  // des hachures, « fécondation » au bout. Une étiquette proche d'un bord s'aligne sur ce bord.
+  const fr = x => Math.max(0, Math.min(1, (x - L.start) / span));
+  const lab = (x, html, cls) => { const f = fr(x); const al = f < 0.15 ? 'al-l' : f > 0.85 ? 'al-r' : ''; return `<span class="lvl ${cls} ${al}" style="left:${(f * 100).toFixed(1)}%">${html}</span>`; };
+  const showEnd = L.xpStep && L.endStep > L.now && L.endStep < L.final;
+  const xpb = `<div class="blk"><div class="blk-h">${gChip('XP')}<span class="bl-n">Niveau</span></div>
+    <div class="lvg"><div class="lvw">
+      <div class="lvr top">${lab(L.now, `<span class="muted">actuel</span> <b>${L.now}</b>`, '')}</div>
+      <div class="lvb"><i class="lvb-e" style="width:${P(L.endStep)}"></i><i class="lvb-n" style="width:${P(L.now)}"></i>${showEnd ? `<b class="lvk" style="left:${P(L.endStep)}"></b>` : ''}<b class="lvk now" style="left:${P(L.now)}"></b></div>
+      <div class="lvr bot">${!showEnd || fr(L.endStep) > 0.3 ? lab(L.start, `${L.start}`, 'muted') : ''}${showEnd ? lab(L.endStep, `<span class="muted">jauge vide</span> <b>${L.endStep}</b>`, '') : ''}</div>
+    </div><div class="lvfin" title="Niveau prévu à la fécondation (jauge vidée à chaque étape d'XP)"><b>${L.final}</b><span>fécondation</span></div></div></div>`;
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
     <div class="sec-h">Jauges de l'enclos</div>
     ${encGauges(e, c)}

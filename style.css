@@ -391,3 +391,19 @@ table.capt th .small { font-size: 9.5px; }
 .lotbox-h { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .lotbox-h b { font-size: 14px; }
 .nowrap { white-space: nowrap; }
+
+/* Niveaux posés sur la barre */
+.lvw { position: relative; }
+.lvr { position: relative; height: 16px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.lvr.top { margin-bottom: 2px; } .lvr.bot { margin-top: 3px; }
+.lvl { position: absolute; transform: translateX(-50%); white-space: nowrap; line-height: 16px; }
+.lvl.al-l { transform: none; } .lvl.al-r { transform: translateX(-100%); }
+.lvl b { font-size: 12.5px; }
+.lvk { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #f0b884aa; border-radius: 1px; }
+.lvk.now { background: var(--text); }
+.lvb { overflow: visible; }
+.lvb i { overflow: hidden; }
+.lvg { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+.lvfin { display: flex; flex-direction: column; align-items: center; line-height: 1.05; border-left: 1px solid var(--line); padding-left: 10px; }
+.lvfin b { font-size: 18px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.lvfin span { font-size: 9.5px; color: var(--muted); }
