@@ -135,15 +135,41 @@ export function bandAfterLot(bandId) {
   return b.sign < 0 ? [b.lo + b.shift, b.hi + b.shift] : [b.lo - b.shift, b.hi - b.shift];
 }
 
+// ---- Jauges de l'enclos (hors XP) -----------------------------------------------------------
+// enc.g[g] = { v, at } : valeur v connue à l'instant at. Une jauge active dans l'étape en cours se vide
+// (1 point par seconde en tier 1) ; une jauge inactive garde sa valeur. Sans enregistrement (lots anciens),
+// la jauge active vaut la dose de l'étape au départ de l'étape.
+export const FERT_GAUGES = ['E', 'M', 'A', 'S+', 'S-'];
+export function activeGauges(enc) {
+  if (!enc.lot) return [];
+  return lotSteps(enc.lot.band)[enc.lot.step - 1].gauges.map(g => g.g).filter(g => g !== 'XP');
+}
+export function gaugeRec(enc, g) {
+  if (enc.g?.[g]) return enc.g[g];
+  if (!enc.lot) return { v: 0, at: 0 };
+  const d = lotSteps(enc.lot.band)[enc.lot.step - 1].gauges.find(x => x.g === g);
+  return d ? { v: d.dose, at: enc.lot.stepStart } : { v: 0, at: 0 };
+}
+export function gaugeNow(enc, g, now) {
+  const r = gaugeRec(enc, g);
+  return activeGauges(enc).includes(g) ? xpDrain(r.v, Math.max(0, (now - r.at) / 1000)).level : r.v;
+}
+// Heure à laquelle les jauges actives de l'étape seront vides (l'étape est alors terminée)
+function gaugesEmptyAt(enc) {
+  const act = activeGauges(enc);
+  if (!act.length) return null;
+  return Math.max(...act.map(g => { const r = gaugeRec(enc, g); return r.at + xpTimeFor(r.v, r.v) * 1000; }));
+}
+
 // État de l'étape en cours d'un enclos
 export function stepStatus(enc, now, settings) {
   const lot = enc.lot;
   if (!lot) return null;
   const steps = lotSteps(lot.band), st = steps[lot.step - 1];
   const elapsed = (now - lot.stepStart) / 1000;
-  const fertDone = elapsed >= st.dur;
-  const readyAt = lot.stepStart + st.dur * 1000;
-  const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, st.dur - elapsed) };
+  const readyAt = gaugesEmptyAt(enc) ?? lot.stepStart + st.dur * 1000;
+  const fertDone = now >= readyAt;
+  const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, (readyAt - now) / 1000) };
   if (st.xp) {
     const xpT0 = lot.xpFrom ?? lot.stepStart, xel = Math.max(0, (now - xpT0) / 1000);
     const nowXp = xpDrain(enc.xpGauge, xel).consumed;
@@ -166,10 +192,12 @@ export function lotProgress(enc, now, settings) {
   const lot = enc.lot; if (!lot) return null;
   const st = stepStatus(enc, now, settings), steps = lotSteps(lot.band), b = BANDS[lot.band];
   const val = { E: 0, M: 0, A: 0 };
+  // durée réelle de l'étape : jusqu'à ce que ses jauges soient vides (tient compte des corrections)
+  const dur = Math.max(1, (st.readyAt - lot.stepStart) / 1000), frac = Math.min(1, Math.max(0, st.elapsed / dur));
   steps.forEach((s, i) => {
     for (const g of s.gauges) if (g.g in val) {
       if (i + 1 < lot.step) val[g.g] = FERT_MAX;
-      else if (i + 1 === lot.step) val[g.g] = Math.max(0, Math.min(FERT_MAX, Math.round(st.elapsed - (s.dur - FERT_MAX))));
+      else if (i + 1 === lot.step) val[g.g] = Math.max(0, Math.min(FERT_MAX, Math.round(frac * dur - Math.max(0, dur - FERT_MAX))));
     }
   });
   const moved = lot.step > 2 ? b.shift : lot.step === 2 ? Math.min(b.shift, Math.round(st.elapsed)) : 0;
@@ -177,7 +205,7 @@ export function lotProgress(enc, now, settings) {
   const target = bandAfterLot(lot.band);
   return {
     st, val, ser: [b.lo + d, b.hi + d], serTarget: target, serMoving: lot.step === 2 && moved < b.shift,
-    stepFrac: Math.min(1, st.elapsed / st.st.dur),
+    stepFrac: frac,
     xpGauge: st.xp ? st.xp.gaugeNow : enc.xpGauge,
     lv: xpLevels(enc, st, settings),
     shiftDone: moved, shift: b.shift, bandFrom: lot.band, bandTo: bandOf(target[0]),

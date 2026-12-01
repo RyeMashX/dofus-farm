@@ -1,6 +1,6 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
 import { TYPES, OPTI_PRICES_DEFAULT, FUELS, bandOf } from './data.js';
-import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot } from './engine.js';
+import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES } from './engine.js';
 
 export const STORAGE_KEY = 'elevage-dofus-v1';
 
@@ -25,6 +25,15 @@ const clone = o => (typeof structuredClone === 'function' ? structuredClone(o) :
 const newMount = (s, m) => ({ id: s.nextId++, state: 'fertile', loc: 0, level: 1, xp: 0, band: null, ...m });
 const log = (s, now, text) => { s.log.unshift({ ts: now, text }); s.log.length = Math.min(s.log.length, 200); };
 
+// Fige les jauges de l'enclos à leur valeur à l'instant `at` (fin ou annulation d'un lot)
+function freezeGauges(enc, at) { enc.g = Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, at), at }])); }
+// Fige les jauges de l'enclos à leur valeur actuelle, puis verse les doses de l'étape `step` (jauges vides au départ)
+function pourStep(enc, band, step, at) {
+  const g = {};
+  for (const k of FERT_GAUGES) g[k] = { v: enc.lot || enc.g ? gaugeNow(enc, k, at) : 0, at };
+  for (const d of lotSteps(band)[step - 1].gauges) if (d.g !== 'XP') g[d.g] = { v: d.dose, at };
+  enc.g = g;
+}
 export function act(state, type, p = {}, now = Date.now()) {
   const s = clone(state);
   const enc = p.n ? s.enclos[p.n - 1] : null;
@@ -58,6 +67,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       const fill = xpRefill(enc.xpGauge, s.settings.xpFuel);
       enc.xpGauge = fill.after;
       enc.lot = { band: p.band, ids: [...ids], step: 1, stepStart: now, xp: 0, xp0: Math.min(...ms.map(m => m.xp || 0)), startedAt: now };
+      { const keep = enc.lot; enc.lot = null; pourStep(enc, p.band, 1, now); enc.lot = keep; }
       log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
       break;
     }
@@ -70,6 +80,7 @@ export function act(state, type, p = {}, now = Date.now()) {
         lot.xp += d.consumed; enc.xpGauge = d.level;
       }
       if (lot.step < 3) {
+        pourStep(enc, lot.band, lot.step + 1, at);
         lot.step++; lot.stepStart = at; delete lot.xpFrom;
         if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
         log(s, at, `Enclos ${p.n} : étape ${lot.step}`);
@@ -80,7 +91,7 @@ export function act(state, type, p = {}, now = Date.now()) {
           m.level = p.level || levelFromXp(m.xp); m.band = bandOf(lo);
         }
         log(s, at, `Enclos ${p.n} : lot terminé, ${lot.ids.length} montures fécondes`);
-        enc.lot = null;
+        freezeGauges(enc, at); enc.lot = null;
       }
       break;
     }
@@ -88,10 +99,24 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (!enc.lot) break;
       for (const m of s.mounts.filter(m => enc.lot.ids.includes(m.id))) m.loc = 0;
       log(s, now, `Enclos ${p.n} : lot annulé`);
-      enc.lot = null;
+      freezeGauges(enc, now); enc.lot = null;
       break;
     }
-    case 'setStep': { if (enc.lot) { if (enc.lot.step !== p.step) delete enc.lot.xpFrom; enc.lot.step = p.step; enc.lot.stepStart = p.stepStart ?? enc.lot.stepStart; } break; }
+    case 'setStep': {
+      if (!enc.lot) break;
+      if (enc.lot.step !== p.step) delete enc.lot.xpFrom;
+      enc.lot.step = p.step; enc.lot.stepStart = p.stepStart ?? enc.lot.stepStart;
+      // l'étape corrigée repart avec ses doses, versées à son heure de début
+      enc.g = { ...(enc.g || {}) };
+      for (const d of lotSteps(enc.lot.band)[p.step - 1].gauges) if (d.g !== 'XP') enc.g[d.g] = { v: d.dose, at: enc.lot.stepStart };
+      break;
+    }
+    case 'setGauge': {
+      enc.g = { ...(enc.g || Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, now), at: now }]))) };
+      enc.g[p.g] = { v: Math.max(0, Math.min(200000, p.value)), at: now };
+      log(s, now, `Enclos ${p.n} : jauge ${p.g} à ${p.value}`);
+      break;
+    }
     case 'setXpGauge': {
       // Valeur lue en jeu maintenant. Pendant une étape d'XP, on encaisse d'abord l'XP déjà gagnée depuis
       // la dernière valeur connue, puis la consommation repart de la nouvelle valeur à partir de maintenant.

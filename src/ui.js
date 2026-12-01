@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress, activeGauges, gaugeNow,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -197,7 +197,7 @@ function mateForm(a, b, target, opti) {
 function viewEnclos(c) {
   const cards = c.encs.map(e => {
     if (!e.lot) return `<div class="card dim"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge">vide</span></div>
-      <p class="note">Jauge XP : ${fmtInt(e.xpGauge)} <button class="link small" data-act="toggle" data-k="xpg${e.n}">mettre à jour</button></p>${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}</div>`;
+      ${encGauges(e, c)}</div>`;
     return lotView(e, c);
   }).join('');
   return cards + etableCard(c);
@@ -239,12 +239,13 @@ function lotView(e, c) {
     <div class="lvt"><span>${L.start}</span><span>${L.final}</span></div>
     </div>`;
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+    ${encGauges(e, c)}
     <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span>${st.fertDone ? `<b class="ok">Prête</b>&nbsp;depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b>&nbsp;<span class="muted">(${fmtDur(st.remaining)})</span>`}</div>
     ${frise}
     <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
     ${groupTiles(e.lot.ids)}
-    <div class="row"><button class="small secondary" data-act="toggle" data-k="xpg${e.n}">Jauge XP rechargée</button><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
-    ${ui.open === 'xpg' + e.n ? xpGaugeForm(e) : ''}${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
+    <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
+    ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
 }
 // Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
@@ -275,6 +276,18 @@ function echeances(busy, c) {
     <div class="ech">
       <div class="ech-r ech-ax"><div></div><div class="ech-t0">${ticks.map(t => `<span style="left:${X(t)}">${tickLbl(t)}</span>`).join('')}</div><div></div></div>
       ${rows}</div><div class="ech-leg muted small"><span><i class="lg-b"></i>en cours</span><span><i class="lg-d"></i>prête</span><span><i class="lg-x"></i>XP jusqu'à jauge vide</span></div></div>`;
+}
+// Jauges de l'enclos : valeur actuelle de chacune, avec un bouton pour la corriger (valeur lue en jeu)
+const ICO_EDIT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.3a1.6 1.6 0 0 1 2.3 2.3L5.4 12.8 2.5 13.5l.7-2.9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+function encGauges(e, c) {
+  const act = activeGauges(e);
+  const val = g => g === 'XP' ? curXp(e) : gaugeNow(e, g, c.now);
+  const on = g => g === 'XP' ? !!(e.lot && stepStatus(e, c.now, S.settings).xp) : act.includes(g);
+  const order = ['A', 'E', 'M', 'S+', 'S-', 'XP'];
+  const open = order.find(g => ui.open === `gv${e.n}-${g}`);
+  const cell = g => `<div class="eg-c${on(g) ? ' on' : ''}${open === g ? ' sel' : ''}" title="${esc(GAUGES[g].label)}${on(g) ? ' · active, se vide' : ''}">${gChip(g)}<span class="eg-v">${fmtInt(Math.round(val(g)))}</span><button class="eg-e" data-act="toggle" data-k="gv${e.n}-${g}" title="Modifier : valeur lue en jeu">${ICO_EDIT}</button></div>`;
+  const form = open ? `<div class="form row small">${gChip(open)}<label>${esc(GAUGES[open].label)} en jeu maintenant <input class="num" type="number" min="0" max="200000" step="1000" id="gv" value="${Math.round(val(open))}"></label><button class="small primary" data-act="setGauge" data-n="${e.n}" data-g="${open}">Enregistrer</button></div>` : '';
+  return `<div class="egs">${order.map(cell).join('')}</div>${form}`;
 }
 // Valeur actuelle de la jauge XP d'un enclos (consommation déduite pendant une étape d'XP)
 const curXp = e => { if (!e.lot) return e.xpGauge; const st = stepStatus(e, Date.now(), S.settings); return st.xp ? st.xp.gaugeNow : e.xpGauge; };
@@ -701,6 +714,11 @@ function onClick(ev) {
       run('setStep', { n, step, stepStart: d.getTime() });
       if (xv !== xBefore) run('setXpGauge', { n, value: xv });
       ui.open = null; render(); done(`Enclos ${n} : corrigé`); break;
+    }
+    case 'setGauge': {
+      const g = t.dataset.g, value = +$('#gv').value;
+      if (g === 'XP') run('setXpGauge', { n, value }); else run('setGauge', { n, g, value });
+      ui.open = null; render(); done(`Enclos ${n} : ${GAUGES[g].label} à ${fmtInt(value)}`); break;
     }
     case 'setXpGauge': run('setXpGauge', { n, value: +$('#xpg').value }); ui.open = null; render(); done(`Enclos ${n} : jauge XP mise à jour`); break;
     case 'mate': {

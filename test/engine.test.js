@@ -129,3 +129,18 @@ test('recharge de la jauge XP en cours d\'étape : XP encaissée, consommation r
   assert.ok(Math.abs(st.xp.gaugeNow - 80000) < 1);
   assert.ok(Math.abs(st.xp.now) < 1);
 });
+
+test('jauges de l\'enclos : la jauge active se vide, l\'étape est prête quand elle est vide, une correction décale l\'échéance', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepStatus, gaugeNow } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 3, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 3, ids: [1] }, t0);   // bande positive : Amour 20 000
+  const e = () => s.enclos[0];
+  assert.equal(gaugeNow(e(), 'A', t0 + 1000e3), 19000);
+  assert.equal(stepStatus(e(), t0, s.settings).readyAt, t0 + 20000e3);
+  s = act(s, 'setGauge', { n: 1, g: 'A', value: 5000 }, t0 + 1000e3);
+  assert.equal(stepStatus(e(), t0 + 1000e3, s.settings).readyAt, t0 + 6000e3);
+  assert.equal(gaugeNow(e(), 'E', t0 + 1000e3), 0);         // inactive : ne bouge pas
+});
