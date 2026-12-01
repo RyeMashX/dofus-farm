@@ -281,9 +281,9 @@ function scanStep(sc, cur) {
   const tag = parsed.manual ? '<span class="tag faire">corrigé à la main</span>' : any ? `<span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span>` : '';
   const montures = sc.edit
     ? editForm(colors)
-    : (colors.length ? `<div class="cases mts">${colors.map(([k, v]) => `<div class="case mt${v ? '' : ' vide'}" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${v}</span></div>`).join('')}</div>
+    : (colors.some(([, v]) => v > 0) ? `<div class="cases mts">${colors.filter(([, v]) => v > 0).map(([k, v]) => `<div class="case mt" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${v}</span></div>`).join('')}</div>
         <div class="row small"><span class="muted">Total</span><b>${chk.colorTotal}</b></div>`
-      : '<p class="muted small">Aucune ligne de la section Couleurs lue pour l\'instant.</p>');
+      : `<p class="muted small">${colors.length ? 'Aucune monture dans cette tranche (toutes les couleurs lues sont à 0).' : 'Aucune ligne de la section Couleurs lue pour l\'instant.'}</p>`);
   const buttons = sc.edit
     ? '<button class="primary small" data-act="editSave">Valider</button><button class="secondary small" data-act="editClose">Fermer</button>'
     : `${any && state === 'ok' ? '<button class="primary small" data-act="scanValidate">Valider · étape suivante</button>' : any ? '<button class="secondary small" data-act="scanValidate" title="Enregistrer malgré tout ce qui a été lu">Valider quand même</button>' : ''}
