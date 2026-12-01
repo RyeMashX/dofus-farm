@@ -87,38 +87,38 @@ export async function ocr(canvas) {
   return data;
 }
 
-// Part de jaune (cases cochées, onglet actif : texte jaune dans le jeu) dans un rectangle de l'image d'origine
-function yellowRatio(src, x0, y0, x1, y1) {
+// Case cochée, onglet actif, titre de filtre actif : le jeu écrit le libellé en jaune, nettement plus lumineux que
+// le lavande des libellés inactifs. La couleur souffre de la compression vidéo du partage d'écran, la luminosité non :
+// on mesure donc la luminance haute (85e centile) des pixels du libellé.
+function brightness(src, x0, y0, x1, y1) {
   const x = Math.max(0, Math.floor(x0)), y = Math.max(0, Math.floor(y0));
   const w = Math.min(src.width - x, Math.ceil(x1 - x0)), h = Math.min(src.height - y, Math.ceil(y1 - y0));
-  if (w <= 0 || h <= 0) return 0;
-  const d = src.getContext('2d').getImageData(x, y, w, h).data;
-  let ink = 0, yel = 0;
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i], g = d[i + 1], b = d[i + 2];
-    if (Math.max(r, g, b) < 120) continue;          // fond sombre
-    ink++;
-    if (r > 170 && g > 160 && b < 140 && r - b > 70) yel++;
-  }
-  return ink ? yel / ink : 0;
+  if (w <= 0 || h <= 0) return null;
+  const d = src.getContext('2d').getImageData(x, y, w, h).data, v = [];
+  for (let i = 0; i < d.length; i += 4) { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; if (l > 95) v.push(l); }
+  if (v.length < 8) return null;
+  v.sort((a, b) => a - b);
+  return v[Math.floor(v.length * 0.85)];
 }
-// Lignes OCR avec leur part de jaune, et onglet actif (ETABLE ou ENCLOS) d'après la couleur des deux mots
+const box = (ws, s) => ({ x0: Math.min(...ws.map(w => w.bbox.x0)) / s, y0: Math.min(...ws.map(w => w.bbox.y0)) / s, x1: Math.max(...ws.map(w => w.bbox.x1)) / s, y1: Math.max(...ws.map(w => w.bbox.y1)) / s });
+// Lignes OCR avec un indice « mis en évidence » de 0 à 1 (recalé sur la capture), et onglet actif (ETABLE ou ENCLOS)
 export function readLines(src, data, scale) {
   const lines = [];
   for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
-    const bb = l.bbox;
-    lines.push({ text: l.text.replace(/\n$/, ''), yellow: yellowRatio(src, bb.x0 / scale, bb.y0 / scale, bb.x1 / scale, bb.y1 / scale), y: bb.y0 });
-    let et = null, en = null;
-    for (const w of l.words || []) {
-      if (/ETABLE|ÉTABLE/i.test(w.text)) et = w.bbox;
-      if (/ENCLOS/i.test(w.text)) en = w.bbox;
-    }
+    const ws = (l.words || []).filter(w => /[A-Za-zÀ-ÿ]{3,}/.test(w.text));
+    const bb = ws.length ? box(ws, scale) : null;
+    lines.push({ text: l.text.replace(/\n$/, ''), lum: bb ? brightness(src, bb.x0, bb.y0, bb.x1, bb.y1) : null, y: l.bbox.y0 });
+    const et = (l.words || []).find(w => /ETABLE|ÉTABLE/i.test(w.text)), en = (l.words || []).find(w => /ENCLOS/i.test(w.text));
     if (et && en) {
-      const ye = yellowRatio(src, et.x0 / scale, et.y0 / scale, et.x1 / scale, et.y1 / scale);
-      const yn = yellowRatio(src, en.x0 / scale, en.y0 / scale, en.x1 / scale, en.y1 / scale);
-      if (Math.abs(ye - yn) > 0.15) lines.tab = ye > yn ? 'etable' : 'enclos';
+      const a = box([et], scale), c = box([en], scale);
+      const le = brightness(src, a.x0, a.y0, a.x1, a.y1), ln = brightness(src, c.x0, c.y0, c.x1, c.y1);
+      if (le != null && ln != null && Math.abs(le - ln) > 10) lines.tab = le > ln ? 'etable' : 'enclos';
     }
   }
+  // Référence : la plupart des lignes sont inactives (médiane) ; la plus lumineuse est active s'il y en a une
+  const ls = lines.map(l => l.lum).filter(v => v != null).sort((a, b) => a - b);
+  const base = ls.length ? ls[Math.floor(ls.length / 2)] : 0, top = ls.length ? ls[ls.length - 1] : 0;
+  for (const l of lines) l.yellow = l.lum == null || top - base < 12 ? null : Math.max(0, Math.min(1, (l.lum - base) / (top - base)));
   lines.sort((a, b) => a.y - b.y);
   return lines;
 }

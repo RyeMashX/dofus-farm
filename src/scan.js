@@ -97,11 +97,20 @@ export function parsePanel(text, extra = {}) {
     const count = trailingCount(toks);
     const labelRaw = count == null ? line : toks.slice(0, -1).join(' ');
     let label = norm(labelRaw);
-    if (count == null) { pending = label; continue; }
+    if (count == null) {
+      // Nombre illisible : on garde quand même l'état coché du libellé reconnu
+      const m0 = bestMatch(label, ITEMS[section]);
+      if (m0 && L.yellow != null && (L.yellow > 0.5 || L.yellow < 0.25)) (out.checked[section] ||= {})[m0.v] = L.yellow > 0.5;
+      pending = label; continue;
+    }
     let m = bestMatch(label, ITEMS[section]);
     if (pending) { const m2 = bestMatch(pending + ' ' + label, ITEMS[section]); if (m2 && (!m || m2.s > m.s)) m = m2; }
     pending = '';
-    if (m) { out[section][m.v] = count; if (L.yellow != null) (out.checked[section] ||= {})[m.v] = L.yellow > 0.25; }
+    if (m) {
+      out[section][m.v] = count;
+      // Coché si nettement mis en évidence, décoché si nettement pas ; entre les deux, on ne conclut pas
+      if (L.yellow != null && (L.yellow > 0.5 || L.yellow < 0.25)) (out.checked[section] ||= {})[m.v] = L.yellow > 0.5;
+    }
     else out.unread.push(line);
   }
   // Sérénité : la plage lue sous le titre SÉRÉNITÉ ; à défaut, une plage hors des niveaux (valeurs au-delà de 200)
@@ -180,8 +189,10 @@ export function checkStep(step, p) {
     const viaTotal = sel != null && sliceTotal >= 0 && sel === sliceTotal;
     const ck = p.checked.sexe || {};
     const sexBad = other > 0 || (sel != null && sliceTotal >= 0 && sel < sliceTotal && other == null) || errors.some(e => e.startsWith('Sexe'));
-    const wait = sel == null || (other == null && !viaTotal && !sexBad);
-    items.push({ k: 'Sexe', s: st(sexBad, wait), t: sel == null && other == null ? 'pas encore lu' : `${F ?? '?'} ♀ · ${M ?? '?'} ♂${other == null && viaTotal ? ' (vérifié par le total)' : ''}` });
+    // Les cases cochées lues à la luminosité suffisent si les nombres sont illisibles
+    const viaChecked = ck[step.sex] === true && ck[step.sex === 'F' ? 'M' : 'F'] === false;
+    const wait = !viaChecked && (sel == null || (other == null && !viaTotal && !sexBad));
+    items.push({ k: 'Sexe', s: st(sexBad, wait), t: sel == null && other == null ? 'pas encore lu' : `${F ?? '?'} ♀ · ${M ?? '?'} ♂${other == null && viaTotal ? ' (vérifié par le total)' : viaChecked && (sel == null || other == null) ? ' (vérifié par la case cochée)' : ''}` });
   }
   if (step.fert.length) {
     const fBad = errors.some(e => e.startsWith('Le filtre Fertilité') || e.startsWith('Fertilité'));

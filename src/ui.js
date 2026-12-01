@@ -298,7 +298,7 @@ function scanStep(sc, cur) {
   return filters + `<div class="lect ${state === 'ok' ? 'ok-bloc' : state === 'bad' ? 'bad-bloc' : ''}">
     <div class="row chk-row"><div class="chk-inline">${inline}</div><div class="spacer"></div>${tag}</div>
     ${chk.errors.length && any ? `<div class="errs">${chk.errors.map(e => `<div>${esc(e)}</div>`).join('')}</div>` : ''}
-    ${state === 'wait' && pend.length && !sc.edit ? `<div class="warn small">${esc(mont.s === 'wait' ? mont.t : 'Fais défiler le panneau puis Scanner.')}</div>` : ''}
+    ${state === 'wait' && pend.length && !sc.edit && mont.s === 'wait' ? `<div class="warn small">${esc(mont.t)}</div>` : ''}
     ${montures}
     <div class="row">${buttons}</div>
     ${sc.preview && !sc.edit ? `<details class="more"><summary>dernière capture lue</summary><img src="${sc.preview}" style="max-width:100%;border:1px solid var(--line);border-radius:4px;margin-top:4px">${sc.raw ? `<pre class="brut" id="raw">${esc(sc.raw)}</pre>` : ''}</details>` : ''}
@@ -325,7 +325,7 @@ async function scanImage(canvas) {
     sc.preview = pre.toDataURL('image/png');
     const data = await cap.ocr(pre);
     const lines = cap.readLines(canvas, data, pre.scale);
-    sc.raw = lines.length ? lines.map(l => `${l.yellow > 0.25 ? '■' : '□'} ${l.text}`).join('\n') : data.text;
+    sc.raw = lines.length ? lines.map(l => `${l.yellow == null ? '·' : l.yellow > 0.5 ? '■' : l.yellow < 0.25 ? '□' : '?'} ${l.lum != null ? Math.round(l.lum) : '   '} ${l.text}`).join('\n') + (lines.tab ? `\nonglet actif : ${lines.tab}` : '') : data.text;
     (sc.pending[cur.id] ||= []).push(parsePanel(lines.length ? lines : data.text, { tab: lines.tab ?? null }));
   } catch (e) { sc.error = 'Lecture impossible : ' + e.message; }
   sc.busy = false; render();

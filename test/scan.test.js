@@ -201,3 +201,11 @@ test('lecture navigateur : titres bruités, sérénité entre cadres, cases coch
   assert.ok(rb.errors.some(e => /Onglet ENCLOS/.test(e)));
   assert.ok(rb.errors.some(e => /Monture femelle.*n'est pas cochée/.test(e)));
 });
+
+test('sexe vérifié par les cases cochées quand les nombres sont illisibles (vidéo dégradée)', () => {
+  const lines = [['FERTILITÉ a', 1], ['M Fertile 3', 1], ['[A Non féconde 3', 1], ['(Q Non sénile 3', 0], ['SEXE 2', 0.7], ['(0 © Monturefemelle 0', 0.1], ['; & & Monture mâle z', 1], ['; SÉRÉNITÉ BI', 0.8], ['de -5000 à 4001', null], ['COULEURS -—', 0], ['(3 Muldo Indigo 1', 0.1], ['(D Muldo Orchidée 2', 0.1]]
+    .map(([text, yellow]) => ({ text, yellow }));
+  const step = scanPlan(newState(), 'reserve').find(s => s.band === 0 && s.sex === 'M');
+  const r = checkStep(step, parsePanel(lines, { tab: 'etable' }));
+  assert.equal(r.state, 'ok', JSON.stringify(r.items));
+});
