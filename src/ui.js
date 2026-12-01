@@ -117,10 +117,7 @@ function viewTaches(c) {
   if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages utiles</h2><span class="badge info">${c.clones.length}</span></div>
     <p class="note">Des montures stériles peuvent redevenir utiles par clonage.</p><button class="link" data-act="goto" data-view="recyclage">Ouvrir Recyclage</button></div>`);
   const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
-  if (busy.length) out.push(`<div class="card"><h2>Prochaines échéances</h2><ul class="plain">${busy.map(e => {
-    const st = c.status[e.n];
-    return `<li>Enclos ${e.n} · étape ${st.step}/3 · prête à <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted small">(dans ${fmtDur(st.remaining)})</span>${st.xp ? ` <span class="muted small">· XP pleine à ${fmtTime(st.xp.refAt, c.now)}</span>` : ''}</li>`;
-  }).join('')}</ul></div>`);
+  if (busy.length) out.push(echeances(busy, c));
   if (!out.length) out.push(`<div class="card"><h2>Rien à faire pour l'instant</h2><p class="note">Commence par saisir des captures dans l'onglet Capture.</p></div>`);
   return out.join('');
 }
@@ -243,6 +240,36 @@ function lotView(e, c) {
     ${groupTiles(e.lot.ids)}
     <div class="row"><button class="small secondary" data-act="toggle" data-k="fix${e.n}">Corriger</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div>
     ${ui.open === 'fix' + e.n ? fixForm(e) : ''}</div>`;
+}
+// Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
+// de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
+function echeances(busy, c) {
+  const H = 3600e3, t0 = c.now;
+  const ends = busy.flatMap(e => { const st = c.status[e.n]; return [st.readyAt, st.xp ? st.xp.refAt : st.readyAt]; });
+  const t1 = Math.ceil((Math.max(...ends) + 0.5 * H) / H) * H;
+  const span = t1 - t0, X = t => `${Math.max(0, Math.min(100, (t - t0) / span * 100)).toFixed(2)}%`;
+  const step = span > 16 * H ? 6 * H : span > 8 * H ? 3 * H : H;
+  const hm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  // graduations alignées sur l'heure locale (21:00, 00:00, 03:00…) ; minuit affiche le jour
+  const ticks = [], h = step / H, d0 = new Date(t0);
+  d0.setMinutes(0, 0, 0); d0.setHours(Math.ceil((d0.getHours() + (t0 > d0.getTime() ? 1 : 0)) / h) * h);
+  for (let t = d0.getTime(); t < t1; t += step) ticks.push(t);
+  const isMid = t => new Date(t).getHours() === 0;
+  const tickLbl = t => isMid(t) ? `<b>${new Date(t).toLocaleDateString('fr-FR', { weekday: 'short' })}</b>` : hm(t);
+  const rows = busy.map(e => {
+    const st = c.status[e.n], steps = lotSteps(e.lot.band);
+    const xpEnd = st.xp && st.xp.refAt > st.readyAt ? st.xp.refAt : null;
+    return `<div class="ech-r"><div class="ech-l"><b>Enclos ${e.n}</b><span class="ech-s">${steps[st.step - 1].gauges.map(g => gChip(g.g)).join('')}<span class="muted">${st.step}/3</span></span></div>
+      <div class="ech-t">${ticks.map(t => `<i class="ech-g${isMid(t) ? ' mid' : ''}" style="left:${X(t)}"></i>`).join('')}
+        <i class="ech-b" style="width:${X(st.readyAt)}"></i>${xpEnd ? `<i class="ech-x" style="left:${X(st.readyAt)};width:calc(${X(xpEnd)} - ${X(st.readyAt)})" title="Fenêtre d'XP : en attendant jusqu'à ${hm(xpEnd)}, le lot gagne encore de l'XP"></i>` : ''}
+        <span class="ech-m" style="left:${X(st.readyAt)}" title="Étape ${st.step} prête">${hm(st.readyAt)}</span>
+        ${xpEnd ? `<span class="ech-xm" style="left:${X(xpEnd)}" title="Fin de la fenêtre d'XP">${hm(xpEnd)}</span>` : ''}</div>
+      <div class="ech-d">${fmtDur(st.remaining)}</div></div>`;
+  }).join('');
+  return `<div class="card"><h2>Prochaines échéances</h2>
+    <div class="ech">
+      <div class="ech-r ech-ax"><div></div><div class="ech-t0">${ticks.map(t => `<span style="left:${X(t)}">${tickLbl(t)}</span>`).join('')}</div><div></div></div>
+      ${rows}</div><div class="ech-leg muted small"><i class="lg-b"></i>en cours <i class="lg-d"></i>prête <i class="lg-x"></i>XP en plus si tu attends</div></div>`;
 }
 function xpGaugeForm(e) {
   return `<div class="form row small"><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">OK</button></div>`;

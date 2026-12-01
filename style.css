@@ -317,3 +317,27 @@ details.det > summary { cursor: pointer; font-size: 13px; font-weight: 600; padd
 .tile b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile b small { font-size: 10px; margin-left: 1px; }
 .sl-tk span { white-space: nowrap; }
+
+/* Prochaines échéances : frise horaire */
+.ech { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; margin-top: 4px; }
+.ech-r { display: contents; }
+.ech-l { display: flex; flex-direction: column; gap: 3px; font-size: 12px; white-space: nowrap; }
+.ech-s { display: flex; align-items: center; gap: 2px; font-size: 11px; }
+.ech-s .g { transform: scale(.8); margin: 0 -2px; }
+.ech-t { position: relative; height: 34px; background: var(--card2); border-radius: 6px; }
+.ech-g { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.ech-b { position: absolute; left: 0; top: 13px; height: 8px; border-radius: 4px; background: var(--accent); }
+.ech-x { position: absolute; top: 13px; height: 8px; border-radius: 0 4px 4px 0; background: repeating-linear-gradient(45deg, #f0b88488 0 4px, #f0b88422 4px 8px); }
+.ech-m, .ech-xm { position: absolute; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ech-m { top: -1px; font-size: 11px; font-weight: 700; color: var(--text); }
+.ech-m::after { content: ''; position: absolute; left: 50%; top: 13px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--sc); box-shadow: 0 0 0 2px var(--card2); }
+.ech-xm { bottom: -1px; font-size: 9.5px; color: var(--muted); }
+.ech-d { font-size: 12px; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ech-ax > * { align-self: end; }
+.ech-t0 { position: relative; height: 14px; font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ech-t0 span { position: absolute; transform: translateX(-50%); bottom: 0; white-space: nowrap; }
+.ech-t0 b { color: var(--accent); }
+.ech-g.mid { background: #4a4d55; }
+.ech-leg { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 8px; }
+.ech-leg i { display: inline-block; width: 14px; height: 6px; border-radius: 3px; margin-left: 6px; }
+.lg-b { background: var(--accent); } .ech-leg i.lg-d { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); } .lg-x { background: repeating-linear-gradient(45deg, #f0b88488 0 3px, #f0b88422 3px 6px); }
