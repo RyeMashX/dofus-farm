@@ -81,7 +81,7 @@ function stepInstr(enc, fromStep, toStep, refillFrom) {
   const on = toStep.gauges.map(g => gaugeInstr(g, enc, refillFrom)).join('');
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
-const filterHint = band => `<span class="flt-s"><span class="muted">Sérénité</span><span class="fg" title="Filtre sérénité de l'étable"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
+const filterHint = band => `<span class="flt-s"><span class="muted">Dans l'étable, filtre Sérénité</span><span class="fg" title="Sérénité actuelle des montures à placer"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
 // Tuile de monture : image, nom en cartouche, puis un contenu à droite (quantités, niveau, bouton…)
 const sexN = (n, sx) => n ? `<b class="sex-${sx}">${n}<small>${sx === 'F' ? '♀' : '♂'}</small></b>` : '';
 const mtile = (k, right = '', cls = '', attrs = '', sub = '') => `<div class="tile${cls ? ' ' + cls : ''}" title="${tname(k)} · gen ${TYPES[k]?.gen ?? '?'}" ${attrs}>${ico(k)}${sub ? `<span class="tile-txt"><span class="lib">${tname(k)}</span><span class="tile-sub muted">${sub}</span></span>` : `<span class="lib">${tname(k)}</span>`}<span class="spacer"></span>${right}</div>`;
@@ -158,13 +158,13 @@ function stepCard(e, c) {
 function lotCard(l, c) {
   if (l.band == null) return `<div class="card dim"><h2>Enclos ${l.n} vide</h2><p class="note">Aucune monture utile à rendre féconde pour l'instant. Voir Capture.</p></div>`;
   const steps = lotSteps(l.band), e = S.enclos[l.n - 1];
-  return `<div class="card"><div class="title"><h2>Enclos ${l.n} : former un lot</h2><span class="badge">${l.ids.length}/10</span></div>
+  return `<div class="card"><div class="title"><h2>Enclos ${l.n} : montures à placer</h2><span class="badge">${l.ids.length}/10</span></div>
     <div class="row">${filterHint(l.band)}</div>${groupTiles(l.ids)}
-    ${l.ids.length < 6 ? `<p class="note">Lot à moitié vide : le carburant coûte autant que pour 10 montures. Si tu peux attendre, capture d'abord d'autres montures de cette bande.</p>` : ''}
+    ${l.ids.length < 6 ? `<p class="note">Enclos à moitié vide : le carburant coûte autant que pour 10 montures. Si tu peux attendre, capture d'abord d'autres montures de cette bande.</p>` : ''}
     ${l.needed < l.ids.length ? `<p class="note">Dont ${l.ids.length - l.needed} en complément : pas utiles tout de suite, mais rendues fécondes sans surcoût.</p>` : ''}
     ${stepInstr({ ...e, lot: null }, 0, { ...steps[0], band: l.band }, e.xpGauge)}
-    <div class="row"><button class="primary" data-act="startLot" data-n="${l.n}">Lot en place</button>
-    <span class="muted small">Fin estimée : ${fmtTime(c.now + 36 * 3600e3, c.now)}</span></div></div>`;
+    <div class="row"><button class="primary" data-act="startLot" data-n="${l.n}">Montures placées</button>
+    <span class="muted small">Fécondes au plus tôt : ${fmtTime(c.now + steps.reduce((t, s) => t + s.dur, 0) * 1000, c.now)}</span></div></div>`;
 }
 
 function coupleBlock(cp, i, c) {
@@ -241,12 +241,12 @@ function lotView(e, c) {
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
     <div class="sec-h">Jauges de l'enclos</div>
     ${encGauges(e, c)}
-    <div class="lotbox"><div class="lotbox-h"><b>Lot</b><span class="muted small">${e.lot.ids.length} montures</span><span class="spacer"></span><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
-      <div class="row small">${filterHint(e.lot.band)}<span class="spacer"></span><span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span></div>
+    <div class="lotbox"><div class="lotbox-h"><b>Montures</b><span class="muted small">${e.lot.ids.length}</span><span class="spacer"></span><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
+      <div class="row small"><span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span></div>
       ${frise}
       <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
       ${groupTiles(e.lot.ids)}
-      <div class="row"><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Annuler le lot</button></div></div></div>`;
+      <div class="row"><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Retirer les montures</button></div></div></div>`;
 }
 // Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
@@ -697,10 +697,10 @@ function onClick(ev) {
     }
     case 'startLot': {
       const l = c().lots.find(x => x.n === n);
-      if (l && l.band != null) { run('startLot', { n, band: l.band, ids: l.ids }); done(`Enclos ${n} : lot en place (${l.ids.length} montures)`); }
+      if (l && l.band != null) { run('startLot', { n, band: l.band, ids: l.ids }); done(`Enclos ${n} : ${l.ids.length} montures placées`); }
       break;
     }
-    case 'cancelLot': if (confirm(`Annuler le lot de l'enclos ${n} ? Les montures retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) { run('cancelLot', { n }); done(`Enclos ${n} : lot annulé`); } break;
+    case 'cancelLot': if (confirm(`Retirer les montures de l'enclos ${n} ? Elles retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) { run('cancelLot', { n }); done(`Enclos ${n} : montures retirées`); } break;
     case 'setGauge': {
       const g = t.dataset.g, value = +$('#gv').value;
       if (g === 'XP') run('setXpGauge', { n, value }); else run('setGauge', { n, g, value });

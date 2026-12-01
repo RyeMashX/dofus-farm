@@ -98,7 +98,7 @@ export function act(state, type, p = {}, now = Date.now()) {
     case 'cancelLot': {
       if (!enc.lot) break;
       for (const m of s.mounts.filter(m => enc.lot.ids.includes(m.id))) m.loc = 0;
-      log(s, now, `Enclos ${p.n} : lot annulé`);
+      log(s, now, `Enclos ${p.n} : montures retirées`);
       freezeGauges(enc, now); enc.lot = null;
       break;
     }

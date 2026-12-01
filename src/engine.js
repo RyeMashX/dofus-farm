@@ -41,24 +41,25 @@ export const composeText = (points, fuel = 'Extrait') =>
 const rateAt = level => XP_TIERS.find(([floor]) => level > floor)?.[1] ?? 0;
 // Vide la jauge pendant `secs` secondes à partir de `level` : chaque monture gagne ce qui est consommé.
 export function xpDrain(level, secs) {
-  let lvl = Math.max(0, level), t = Math.max(0, secs), consumed = 0;
-  while (t > 1e-9 && lvl > 0) {
+  // la jauge baisse par paliers : toutes les 10 s, 10 × le débit du tier (10, 20, 30 ou 40 points)
+  let lvl = Math.max(0, level), ticks = Math.floor(Math.max(0, secs) / 10 + 1e-9), consumed = 0;
+  while (ticks > 0 && lvl > 0) {
     const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
-    const tToFloor = (lvl - floor) / r;
-    const dt = Math.min(t, tToFloor);
-    lvl -= dt * r; consumed += dt * r; t -= dt;
+    const per = 10 * r, n = Math.min(ticks, Math.ceil((lvl - floor) / per));
+    const used = Math.min(lvl, n * per);
+    lvl -= used; consumed += used; ticks -= n;
   }
   return { consumed, level: lvl };
 }
 // Temps pour consommer `pts` points depuis `level`
 export function xpTimeFor(level, pts) {
-  let lvl = level, need = pts, t = 0;
+  let lvl = level, need = pts, ticks = 0;
   while (need > 1e-9 && lvl > 0) {
     const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
-    const take = Math.min(need, lvl - floor);
-    t += take / r; lvl -= take; need -= take;
+    const per = 10 * r, n = Math.ceil(Math.min(need, lvl - floor) / per), used = Math.min(lvl, n * per);
+    ticks += n; lvl -= used; need -= used;
   }
-  return need > 1e-9 ? Infinity : t;
+  return need > 1e-9 ? Infinity : ticks * 10;
 }
 // Remplissage de la jauge d'XP jusqu'au plafond du carburant choisi : points par carburant (au moins cher possible)
 export function xpRefill(current, fuelKey) {
@@ -197,10 +198,10 @@ export function lotProgress(enc, now, settings) {
   steps.forEach((s, i) => {
     for (const g of s.gauges) if (g.g in val) {
       if (i + 1 < lot.step) val[g.g] = FERT_MAX;
-      else if (i + 1 === lot.step) val[g.g] = Math.max(0, Math.min(FERT_MAX, Math.round(frac * dur - Math.max(0, dur - FERT_MAX))));
+      else if (i + 1 === lot.step) val[g.g] = Math.max(0, Math.min(FERT_MAX, Math.floor((frac * dur - Math.max(0, dur - FERT_MAX)) / 10) * 10));
     }
   });
-  const moved = lot.step > 2 ? b.shift : lot.step === 2 ? Math.min(b.shift, Math.round(st.elapsed)) : 0;
+  const moved = lot.step > 2 ? b.shift : lot.step === 2 ? Math.min(b.shift, Math.floor(st.elapsed / 10) * 10) : 0;
   const d = b.sign < 0 ? moved : -moved;
   const target = bandAfterLot(lot.band);
   return {
