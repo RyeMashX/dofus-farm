@@ -137,3 +137,9 @@ button.cta.main { background: var(--accent); border-color: var(--accent); }
 button.cta.main .t { color: var(--accent-text); } button.cta.main .s { color: #4a3a10; }
 button.cta:hover { filter: brightness(1.12); }
 button.cta.small { display: inline-flex; flex-direction: row; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--accent); }
+
+.lect.bad-bloc { border-color: var(--ec); background: #2a1514; }
+ul.chk li { display: flex; align-items: baseline; gap: 6px; }
+ul.chk li b { width: 14px; text-align: center; }
+ul.chk li .k { width: 72px; flex: none; font-weight: 600; font-size: 12px; }
+ul.chk li.ok b { color: var(--sc); } ul.chk li.wait b, ul.chk li.wait .small { color: var(--accent); } ul.chk li.bad b, ul.chk li.bad .small { color: var(--ec); }

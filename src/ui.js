@@ -263,13 +263,15 @@ function scanStep(sc, cur) {
   const filters = filterCard(cur, sc.idx > 0 ? sc.steps[sc.idx - 1] : null, sc.idx, sc.steps.length);
   if (!parsed) return filters + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
   const colors = Object.entries(parsed.couleurs).filter(([, v]) => v > 0);
-  return filters + `<div class="lect ${chk.ok ? 'ok-bloc' : ''}"><div class="row"><h3>Lecture à valider</h3><span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span><div class="spacer"></div><button class="link small" data-act="scanRedo">refaire</button></div>
-    ${sc.preview ? `<img src="${sc.preview}" style="max-width:130px;max-height:200px;border:1px solid var(--line);border-radius:4px;float:right;margin-left:8px">` : ''}
-    <ul class="plain small">${colors.map(([k, v]) => `<li><b>${v}</b> × ${tname(k)}</li>`).join('') || '<li class="muted">Aucune monture lue</li>'}</ul>
-    <div class="small muted">Sexe : ${parsed.sexe.F ?? '?'} ♀ / ${parsed.sexe.M ?? '?'} ♂ · Sérénité lue : ${parsed.serenity ? parsed.serenity.lo + ' à ' + parsed.serenity.hi : '?'}</div>
-    ${chk.errors.map(e => `<p class="bad small">${esc(e)}</p>`).join('')}${chk.warns.map(e => `<p class="warn small">${esc(e)}</p>`).join('')}
-    <p class="muted small">Liste coupée ? Fais défiler le panneau et clique à nouveau sur Scanner : les lignes sont fusionnées par nom.</p>
-    <div class="row" style="clear:both"><button class="${chk.ok ? 'primary' : 'danger'} small" data-act="scanValidate">${chk.ok ? 'Valider · capture suivante' : 'Valider quand même'}</button></div></div>`
+  const icon = { ok: '✓', wait: '…', bad: '✗' };
+  const title = { ok: 'Tout est lu', wait: 'Capture en cours de consolidation', bad: 'À corriger' }[chk.state];
+  return filters + `<div class="lect ${chk.state === 'ok' ? 'ok-bloc' : chk.state === 'bad' ? 'bad-bloc' : ''}"><div class="row"><h3>${title}</h3><span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''} fusionnée${pend.length > 1 ? 's' : ''}</span><div class="spacer"></div><button class="link small" data-act="scanRedo">tout refaire</button></div>
+    ${sc.preview ? `<img src="${sc.preview}" style="max-width:110px;max-height:170px;border:1px solid var(--line);border-radius:4px;float:right;margin-left:8px">` : ''}
+    <ul class="plain chk">${chk.items.map(it => `<li class="${it.s}"><b>${icon[it.s]}</b> <span class="k">${it.k}</span> <span class="small">${esc(it.t)}</span></li>`).join('')}</ul>
+    ${colors.length ? `<div class="small" style="clear:both">${colors.map(([k, v]) => `<b>${v}</b> ${tname(k)}`).join(' · ')}</div>` : ''}
+    ${chk.state === 'wait' ? '<p class="warn small">Fais défiler le panneau dans le jeu et clique sur Scanner : chaque capture complète la précédente.</p>' : ''}
+    ${chk.warns.filter(w => !/Section Sexe incomplète|illisibles/.test(w)).map(e => `<p class="muted small">${esc(e)}</p>`).join('')}
+    <div class="row" style="clear:both">${chk.state === 'ok' ? '<button class="primary small" data-act="scanValidate">Valider · capture suivante</button>' : `<button class="secondary small" data-act="scanValidate" title="Enregistrer malgré tout ce qui a été lu">Valider quand même</button>`}</div></div>`
     + (sc.error ? `<p class="bad small">${esc(sc.error)}</p>` : '');
 }
 function stepShort(s) {

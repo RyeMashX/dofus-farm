@@ -149,6 +149,16 @@ test('titres de section suivis de l\'icône d\'un filtre actif ; capture sans Co
   assert.ok(!r.ok);
   assert.match(r.errors.join(' '), /Couleurs absente/);
   // Deuxième capture après défilement : les lectures se cumulent
+  assert.equal(r.state, 'wait'); // filtres vérifiés, montures pas encore lues : on attend la capture suivante
+  assert.deepEqual(r.items.map(i => i.s), ['ok', 'ok', 'ok', 'wait']);
   const r2 = checkStep(step, mergeParsed([p, parsePanel(ETABLE_BAS)]));
   assert.ok(r2.ok, r2.errors.join(' / '));
+  assert.equal(r2.state, 'ok');
+  // Ligne « Monture mâle » illisible : le total de la section Fertilité suffit à vérifier le filtre
+  const sansMale = parsePanel(SCAN_CHARLES.replace('(O &d Monture mâle 0)', '(O &d ~~~'));
+  const r4 = checkStep(step, mergeParsed([sansMale, parsePanel(ETABLE_BAS)]));
+  assert.equal(r4.items.find(i => i.k === 'Sexe').s, 'ok');
+  // Filtres changés entre deux captures : refusé
+  const r3 = checkStep(step, mergeParsed([p, parsePanel(ETABLE_BAS), parsePanel(SCAN_CHARLES.replace('-4001', '-2001'))]));
+  assert.equal(r3.state, 'bad');
 });
