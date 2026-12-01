@@ -124,14 +124,17 @@ export function parsePanel(text, extra = {}) {
 export function scanPlan(state, mode, n) {
   const steps = [];
   const reserve = () => {
-    for (const b of BANDS) for (const sex of ['F', 'M'])
+    // zigzag : F,M | M,F | F,M… un seul filtre à changer entre deux étapes
+    for (const b of BANDS) for (const sex of (b.id % 2 ? ['M', 'F'] : ['F', 'M']))
       steps.push({ id: `res-${b.id}-${sex}`, kind: 'reserve', tab: 'etable', fert: ['fertile', 'nonFeconde'], sex, band: b.id });
   };
   if (mode === 'reserve') reserve();
   if (mode === 'complet') {
     reserve();
-    for (const sex of ['F', 'M']) steps.push({ id: `fec-${sex}`, kind: 'feconde', tab: 'etable', fert: ['feconde'], sex, band: null });
-    for (const sex of ['F', 'M']) steps.push({ id: `ste-${sex}`, kind: 'sterile', tab: 'etable', fert: ['sterile'], sex, band: null });
+    const last = steps[steps.length - 1].sex;
+    const s1 = last === 'F' ? ['F', 'M'] : ['M', 'F'];
+    for (const sex of s1) steps.push({ id: `fec-${sex}`, kind: 'feconde', tab: 'etable', fert: ['feconde'], sex, band: null });
+    for (const sex of [...s1].reverse()) steps.push({ id: `ste-${sex}`, kind: 'sterile', tab: 'etable', fert: ['sterile'], sex, band: null });
     for (const e of state.enclos.slice(0, state.settings.enclosCount)) steps.push({ id: `enc-${e.n}`, kind: 'enclos', tab: 'enclos', enclos: e.n, fert: [], sex: null, band: null });
   }
   if (mode === 'enclos') steps.push({ id: `enc-${n}`, kind: 'enclos', tab: 'enclos', enclos: n, fert: [], sex: null, band: null });
