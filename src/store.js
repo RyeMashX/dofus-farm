@@ -1,6 +1,6 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
 import { TYPES, OPTI_PRICES_DEFAULT, FUELS, bandOf } from './data.js';
-import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES } from './engine.js';
+import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE } from './engine.js';
 
 export const STORAGE_KEY = 'elevage-dofus-v1';
 
@@ -26,13 +26,13 @@ const newMount = (s, m) => ({ id: s.nextId++, state: 'fertile', loc: 0, level: 1
 const log = (s, now, text) => { s.log.unshift({ ts: now, text }); s.log.length = Math.min(s.log.length, 200); };
 
 // Fige les jauges de l'enclos à leur valeur à l'instant `at` (fin ou annulation d'un lot)
-function freezeGauges(enc, at) { enc.g = Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, at), at }])); }
+function freezeGauges(enc, at) { enc.g = Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, at), at }])); delete enc.active; }
 // Fige les jauges de l'enclos à leur valeur actuelle, puis verse les doses de l'étape `step` (jauges vides au départ)
 function pourStep(enc, band, step, at) {
   const g = {};
   for (const k of FERT_GAUGES) g[k] = { v: enc.lot || enc.g ? gaugeNow(enc, k, at) : 0, at };
   for (const d of lotSteps(band)[step - 1].gauges) if (d.g !== 'XP') g[d.g] = { v: d.dose, at };
-  enc.g = g;
+  enc.g = g; delete enc.active;
 }
 export function act(state, type, p = {}, now = Date.now()) {
   const s = clone(state);
@@ -75,7 +75,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       const lot = enc.lot; if (!lot) break;
       const at = p.at ?? now;
       const elapsed = Math.max(0, (at - (lot.xpFrom ?? lot.stepStart)) / 1000);
-      if (lot.step === 1 || lot.step === 3) {
+      if (xpActive(enc)) {
         const d = xpDrain(enc.xpGauge, elapsed);
         lot.xp += d.consumed; enc.xpGauge = d.level;
       }
@@ -111,6 +111,36 @@ export function act(state, type, p = {}, now = Date.now()) {
       for (const d of lotSteps(enc.lot.band)[p.step - 1].gauges) if (d.g !== 'XP') enc.g[d.g] = { v: d.dose, at: enc.lot.stepStart };
       break;
     }
+    case 'toggleGauge': {
+      // Active ou désactive une jauge (2 actives au plus). On fige d'abord tout à l'instant présent.
+      const cur = [...activeSet(enc)], on = cur.includes(p.g);
+      if (!on && cur.length >= MAX_ACTIVE) break;
+      enc.g = Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, now), at: now }]));
+      if (enc.lot && xpActive(enc)) {
+        const from = enc.lot.xpFrom ?? enc.lot.stepStart, d = xpDrain(enc.xpGauge, Math.max(0, (now - from) / 1000));
+        enc.lot.xp += d.consumed; enc.xpGauge = d.level;
+      }
+      if (enc.lot) enc.lot.xpFrom = now;
+      enc.active = on ? cur.filter(g => g !== p.g) : [...cur, p.g];
+      log(s, now, `Enclos ${p.n} : jauge ${p.g} ${on ? 'désactivée' : 'activée'}`);
+      break;
+    }
+    case 'lotRemove': {
+      if (!enc.lot) break;
+      const m = s.mounts.find(x => enc.lot.ids.includes(x.id) && x.type === p.type && x.sex === p.sex);
+      if (!m) break;
+      m.loc = 0; enc.lot.ids = enc.lot.ids.filter(id => id !== m.id);
+      log(s, now, `Enclos ${p.n} : ${TYPES[m.type].name} ${m.sex === 'M' ? '♂' : '♀'} remis à l'étable`);
+      break;
+    }
+    case 'lotAdd': {
+      if (!enc.lot || enc.lot.ids.length >= 10) break;
+      const m = s.mounts.find(x => !x.loc && x.state === 'fertile' && x.type === p.type && x.sex === p.sex && (x.band ?? -1) === (p.band ?? -1));
+      if (!m) break;
+      m.loc = p.n; enc.lot.ids.push(m.id);
+      log(s, now, `Enclos ${p.n} : ${TYPES[m.type].name} ${m.sex === 'M' ? '♂' : '♀'} ajouté depuis l'étable`);
+      break;
+    }
     case 'setGauge': {
       enc.g = { ...(enc.g || Object.fromEntries(FERT_GAUGES.map(k => [k, { v: gaugeNow(enc, k, now), at: now }]))) };
       enc.g[p.g] = { v: Math.max(0, Math.min(200000, p.value)), at: now };
@@ -121,7 +151,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       // Valeur lue en jeu maintenant. Pendant une étape d'XP, on encaisse d'abord l'XP déjà gagnée depuis
       // la dernière valeur connue, puis la consommation repart de la nouvelle valeur à partir de maintenant.
       const v = Math.max(0, Math.min(200000, p.value)), lot = enc.lot;
-      if (lot && (lot.step === 1 || lot.step === 3)) {
+      if (lot && xpActive(enc)) {
         const from = lot.xpFrom ?? lot.stepStart;
         lot.xp += xpDrain(enc.xpGauge, Math.max(0, (now - from) / 1000)).consumed;
         lot.xpFrom = now;

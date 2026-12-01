@@ -141,9 +141,18 @@ export function bandAfterLot(bandId) {
 // (1 point par seconde en tier 1) ; une jauge inactive garde sa valeur. Sans enregistrement (lots anciens),
 // la jauge active vaut la dose de l'étape au départ de l'étape.
 export const FERT_GAUGES = ['E', 'M', 'A', 'S+', 'S-'];
+// Jauges actives (2 au plus, XP comprise) : choix manuel s'il existe, sinon celles de l'étape en cours
+export const MAX_ACTIVE = 2;
+export function activeSet(enc) {
+  if (enc.active) return enc.active;
+  if (!enc.lot) return [];
+  return lotSteps(enc.lot.band)[enc.lot.step - 1].gauges.map(g => g.g);
+}
+export const xpActive = enc => activeSet(enc).includes('XP');
+// Les jauges ne se vident que s'il y a des montures dans l'enclos
 export function activeGauges(enc) {
   if (!enc.lot) return [];
-  return lotSteps(enc.lot.band)[enc.lot.step - 1].gauges.map(g => g.g).filter(g => g !== 'XP');
+  return activeSet(enc).filter(g => g !== 'XP');
 }
 export function gaugeRec(enc, g) {
   if (enc.g?.[g]) return enc.g[g];
@@ -171,7 +180,7 @@ export function stepStatus(enc, now, settings) {
   const readyAt = gaugesEmptyAt(enc) ?? lot.stepStart + st.dur * 1000;
   const fertDone = now >= readyAt;
   const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, (readyAt - now) / 1000) };
-  if (st.xp) {
+  if (xpActive(enc)) {
     const xpT0 = lot.xpFrom ?? lot.stepStart, xel = Math.max(0, (now - xpT0) / 1000);
     const nowXp = xpDrain(enc.xpGauge, xel).consumed;
     // Référence : la jauge XP de l'enclos vidée entièrement (au-delà, plus aucun gain)

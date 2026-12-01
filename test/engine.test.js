@@ -144,3 +144,26 @@ test('jauges de l\'enclos : la jauge active se vide, l\'étape est prête quand 
   assert.equal(stepStatus(e(), t0 + 1000e3, s.settings).readyAt, t0 + 6000e3);
   assert.equal(gaugeNow(e(), 'E', t0 + 1000e3), 0);         // inactive : ne bouge pas
 });
+
+test('jauges : 2 actives au plus, une jauge désactivée ne bouge plus, l\'XP désactivée est encaissée', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { gaugeNow, activeSet } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.enclos[0].xpGauge = 80000;
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 3, loc: 0, xp: 0, level: 1 });
+  s.mounts.push({ id: 2, type: 'muldo:Doré', sex: 'F', state: 'fertile', band: 3, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 3, ids: [1] }, t0);
+  assert.deepEqual(activeSet(s.enclos[0]), ['A', 'XP']);
+  s = act(s, 'toggleGauge', { n: 1, g: 'M' }, t0 + 100e3);       // refusé : déjà 2 actives
+  assert.deepEqual(activeSet(s.enclos[0]), ['A', 'XP']);
+  s = act(s, 'toggleGauge', { n: 1, g: 'XP' }, t0 + 100e3);      // XP coupée : 100 s encaissées
+  assert.equal(s.enclos[0].lot.xp, 200);                  // jauge remplie à 140 000 (Philtres) : tier 2, 20 points / 10 s
+  s = act(s, 'toggleGauge', { n: 1, g: 'A' }, t0 + 200e3);       // Amour coupée à 19 800
+  assert.equal(gaugeNow(s.enclos[0], 'A', t0 + 900e3), 19800);
+  s = act(s, 'lotAdd', { n: 1, type: 'muldo:Doré', sex: 'F', band: 3 }, t0);
+  assert.deepEqual(s.enclos[0].lot.ids, [1, 2]);
+  s = act(s, 'lotRemove', { n: 1, type: 'muldo:Doré', sex: 'M' }, t0);
+  assert.deepEqual(s.enclos[0].lot.ids, [2]);
+  assert.equal(s.mounts.find(m => m.id === 1).loc, 0);
+});

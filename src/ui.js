@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress, activeGauges, gaugeNow,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -197,7 +197,7 @@ function mateForm(a, b, target, opti) {
 function viewEnclos(c) {
   const cards = c.encs.map(e => {
     if (!e.lot) return `<div class="card dim"><div class="title"><h2>Enclos ${e.n}</h2><span class="badge">vide</span></div>
-      <div class="sec-h">Jauges de l'enclos</div>${encGauges(e, c)}</div>`;
+      ${encGauges(e, c)}</div>`;
     return lotView(e, c);
   }).join('');
   return cards + etableCard(c);
@@ -245,14 +245,13 @@ function lotView(e, c) {
       <div class="lvr bot">${!showEnd || fr(L.endStep) > 0.3 ? lab(L.start, `${L.start}`, 'muted') : ''}${showEnd ? lab(L.endStep, `<span class="muted">jauge vide</span> <b>${L.endStep}</b>`, '') : ''}</div>
     </div><div class="lvfin" title="Niveau prévu à la fécondation (jauge vidée à chaque étape d'XP)"><b>${L.final}</b><span>fécondation</span></div></div></div>`;
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
-    <div class="sec-h">Jauges de l'enclos</div>
     ${encGauges(e, c)}
     <div class="lotbox"><div class="lotbox-h"><b>Montures</b><span class="muted small">${e.lot.ids.length}</span><span class="spacer"></span><span class="badge ${st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
       <div class="row small"><span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span></div>
       ${frise}
       <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
-      ${groupTiles(e.lot.ids)}
-      <div class="row"><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Retirer les montures</button></div></div></div>`;
+      ${ui.open === 'mm' + e.n ? lotEdit(e) : groupTiles(e.lot.ids)}
+      <div class="row"><button class="small secondary" data-act="toggle" data-k="mm${e.n}">${ui.open === 'mm' + e.n ? 'Terminer' : 'Ajouter / retirer'}</button><span class="spacer"></span><button class="small danger" data-act="cancelLot" data-n="${e.n}">Tout retirer</button></div></div></div>`;
 }
 // Prochaines échéances : frise horaire commune. Barre jusqu'à « prête », puis zone hachurée jusqu'à la fin
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
@@ -287,14 +286,33 @@ function echeances(busy, c) {
 // Jauges de l'enclos : valeur actuelle de chacune, avec un bouton pour la corriger (valeur lue en jeu)
 const ICO_EDIT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.3a1.6 1.6 0 0 1 2.3 2.3L5.4 12.8 2.5 13.5l.7-2.9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 function encGauges(e, c) {
-  const act = activeGauges(e);
+  const act = activeSet(e), full = act.length >= MAX_ACTIVE;
   const val = g => g === 'XP' ? curXp(e) : gaugeNow(e, g, c.now);
-  const on = g => g === 'XP' ? !!(e.lot && stepStatus(e, c.now, S.settings).xp) : act.includes(g);
   const order = ['A', 'E', 'M', 'S+', 'S-', 'XP'];
   const open = order.find(g => ui.open === `gv${e.n}-${g}`);
-  const cell = g => `<div class="eg-c${on(g) ? ' on' : ''}${open === g ? ' sel' : ''}" title="${esc(GAUGES[g].label)}${on(g) ? ' · active, se vide' : ''}">${gChip(g)}<span class="eg-v">${fmtInt(Math.round(val(g)))}</span><button class="eg-e" data-act="toggle" data-k="gv${e.n}-${g}" title="Modifier : valeur lue en jeu">${ICO_EDIT}</button></div>`;
-  const form = open ? `<div class="form row small">${gChip(open)}<label>${esc(GAUGES[open].label)} en jeu maintenant <input class="num" type="number" min="0" max="200000" step="1000" id="gv" value="${Math.round(val(open))}"></label><button class="small primary" data-act="setGauge" data-n="${e.n}" data-g="${open}">Enregistrer</button></div>` : '';
-  return `<div class="egs">${order.map(cell).join('')}</div>${form}`;
+  const cell = g => {
+    const on = act.includes(g), off = !on && full;
+    const tip = on ? `${GAUGES[g].label} active : clique pour la désactiver` : off ? `Déjà ${MAX_ACTIVE} jauges actives : désactive-en une d'abord` : `Clique pour activer ${GAUGES[g].label}`;
+    return `<div class="eg-c${on ? ' on' : ''}${open === g ? ' sel' : ''}"><button class="gsw${on ? ' on' : ''}" data-act="toggleGauge" data-n="${e.n}" data-g="${g}" title="${esc(tip)}" ${off ? 'disabled' : ''}>${gChip(g)}</button><span class="eg-v">${fmtInt(Math.round(val(g)))}</span><button class="eg-e" data-act="toggle" data-k="gv${e.n}-${g}" title="Modifier : valeur lue en jeu">${ICO_EDIT}</button></div>`;
+  };
+  const form = open ? `<div class="form row small">${gChip(open)}<label>${esc(GAUGES[open].label)} en jeu maintenant <input class="num" type="number" min="0" max="200000" step="10" id="gv" value="${Math.round(val(open))}"></label><button class="small primary" data-act="setGauge" data-n="${e.n}" data-g="${open}">Enregistrer</button></div>` : '';
+  return `<div class="sec-h">Jauges de l'enclos <span class="sec-s">${act.length}/${MAX_ACTIVE} actives · icône = interrupteur</span></div><div class="egs">${order.map(cell).join('')}</div>${form}`;
+}
+// Modifier les montures d'un enclos : retirer vers l'étable, ajouter depuis l'étable (10 au plus)
+function lotEdit(e) {
+  const ids = new Set(e.lot.ids), inLot = {}, inEt = {};
+  for (const m of S.mounts) {
+    if (ids.has(m.id)) (inLot[m.type + '|' + m.sex] ||= { type: m.type, sex: m.sex, n: 0 }).n++;
+    else if (!m.loc && m.state === 'fertile' && TYPES[m.type]?.sp === S.settings.species) (inEt[`${m.type}|${m.sex}|${m.band ?? ''}`] ||= { type: m.type, sex: m.sex, band: m.band, n: 0 }).n++;
+  }
+  const full = e.lot.ids.length >= 10, b0 = e.lot.band;
+  const rm = Object.values(inLot).map(g => mtile(g.type, `${sexN(g.n, g.sex)}<button class="small secondary" data-act="lotRemove" data-n="${e.n}" data-type="${g.type}" data-sex="${g.sex}" title="Remettre une monture dans l'étable">Retirer</button>`)).join('');
+  const tileEt = g => mtile(g.type, `${sexN(g.n, g.sex)}<button class="small secondary" data-act="lotAdd" data-n="${e.n}" data-type="${g.type}" data-sex="${g.sex}" data-band="${g.band ?? ''}" ${full ? 'disabled' : ''}>Ajouter</button>`, g.band === b0 ? '' : 'dim', '', g.band == null ? 'sérénité ?' : `B${g.band + 1}${g.band === b0 ? '' : ' · autre bande'}`);
+  const all = Object.values(inEt).sort((a, b) => (a.band ?? 9) - (b.band ?? 9) || a.type.localeCompare(b.type));
+  const same = all.filter(g => g.band === b0), other = all.filter(g => g.band !== b0);
+  const et = same.map(tileEt).join('') + (other.length ? `<details class="det"><summary>Autres bandes de sérénité · ${other.reduce((n, g) => n + g.n, 0)}</summary><div class="tiles wide">${other.map(tileEt).join('')}</div></details>` : '');
+  return `<div class="sec-h">Dans l'enclos · ${e.lot.ids.length}/10</div><div class="tiles wide">${rm || '<p class="note">Aucune monture.</p>'}</div>
+    <div class="sec-h">Dans l'étable${full ? ' · enclos plein' : ''}</div><div class="tiles wide">${et || '<p class="note">Aucune monture fertile dans l\'étable.</p>'}</div>`;
 }
 // Valeur actuelle de la jauge XP d'un enclos (consommation déduite pendant une étape d'XP)
 const curXp = e => { if (!e.lot) return e.xpGauge; const st = stepStatus(e, Date.now(), S.settings); return st.xp ? st.xp.gaugeNow : e.xpGauge; };
@@ -707,6 +725,9 @@ function onClick(ev) {
       break;
     }
     case 'cancelLot': if (confirm(`Retirer les montures de l'enclos ${n} ? Elles retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) { run('cancelLot', { n }); done(`Enclos ${n} : montures retirées`); } break;
+    case 'toggleGauge': run('toggleGauge', { n, g: t.dataset.g }); break;
+    case 'lotRemove': run('lotRemove', { n, type: t.dataset.type, sex: t.dataset.sex }); break;
+    case 'lotAdd': run('lotAdd', { n, type: t.dataset.type, sex: t.dataset.sex, band: t.dataset.band === '' ? null : +t.dataset.band }); break;
     case 'setGauge': {
       const g = t.dataset.g, value = +$('#gv').value;
       if (g === 'XP') run('setXpGauge', { n, value }); else run('setGauge', { n, g, value });
