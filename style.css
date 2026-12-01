@@ -191,3 +191,13 @@ details.flt[open] > summary { margin-bottom: 4px; }
 .lect { margin-top: 6px; }
 .lect .cases { margin: 4px 0; }
 .chips .chip { font-size: 10px; padding: 1px 5px; }
+
+/* Filtres à régler : ligne de résumé dans la charte de l'outil */
+.flt2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding: 6px 8px; background: var(--card2); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.flt2 .n { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 2px; }
+.fg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
+.fg > span { padding: 2px 8px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fg > span + span { border-left: 1px solid var(--line); }
+.fg.chg { border-color: var(--accent); background: var(--accent); }
+.fg.chg > span { color: var(--accent-text); } .fg.chg > span + span { border-left-color: #b8892f; }
+.fg.chg .sex-F, .fg.chg .sex-M { color: var(--accent-text); }

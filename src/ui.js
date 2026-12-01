@@ -244,26 +244,21 @@ function viewScan(c) {
   } else if (done > 0) tail = `<div class="row"><button class="link small" data-act="scanCompare">Comparer maintenant (${done} capture${done > 1 ? 's' : ''} validée${done > 1 ? 's' : ''})</button></div>`;
   return head + tail;
 }
-// Filtres à régler : une ligne de résumé (repliable) ; dépliée, la réplique du panneau du jeu.
-// Ce qui change depuis la capture précédente est entouré.
+// Filtres à régler : une ligne de résumé. Plusieurs cases d'un même filtre forment un groupe segmenté.
+// Ce qui change depuis la capture précédente est mis en avant (cartouche jaune, comme les libellés de l'outil de craft).
 function filterCard(step, prev, idx, total) {
   const diff = (a, b) => !!prev && JSON.stringify(a) !== JSON.stringify(b);
-  const ck = (on, label) => `<span class="ck${on ? ' on' : ''}"><i>${on ? '✓' : ''}</i>${label}</span>`;
   const b = step.band != null ? BANDS[step.band] : { lo: -5000, hi: 5000 };
   const pb = prev ? (prev.band != null ? BANDS[prev.band] : { lo: -5000, hi: 5000 }) : null;
   const FL = { fertile: 'Fertile', nonFeconde: 'Non féconde', feconde: 'Féconde', sterile: 'Stérile' };
-  const chip = (txt, changed) => `<span class="fc${changed ? ' chg' : ''}">${txt}</span>`;
-  const sum = [
-    chip(step.tab === 'enclos' ? `ENCLOS ${step.enclos}` : 'ETABLE', diff(step.tab + step.enclos, prev && prev.tab + prev.enclos)),
-    step.fert.length ? chip(step.fert.map(f => FL[f]).join(' + '), diff(step.fert, prev?.fert)) : '',
-    step.sex ? chip(step.sex === 'F' ? '<b class="sex-F">♀</b>' : '<b class="sex-M">♂</b>', diff(step.sex, prev?.sex)) : (prev?.sex ? chip('sans sexe', true) : ''),
-    chip(`${b.lo} à ${b.hi}`, diff([b.lo, b.hi], pb && [pb.lo, pb.hi])),
+  const grp = (parts, changed, title) => `<span class="fg${changed ? ' chg' : ''}" title="${title}">${parts.map(x => `<span>${x}</span>`).join('')}</span>`;
+  const items = [
+    grp([step.tab === 'enclos' ? `Enclos ${step.enclos}` : 'Étable'], diff(step.tab + step.enclos, prev && prev.tab + prev.enclos), 'Onglet du panneau de filtres'),
+    step.fert.length ? grp(step.fert.map(f => FL[f]), diff(step.fert, prev?.fert), 'Fertilité : cases à cocher') : '',
+    step.sex ? grp([step.sex === 'F' ? '<b class="sex-F">♀</b> Femelle' : '<b class="sex-M">♂</b> Mâle'], diff(step.sex, prev?.sex), 'Sexe : case à cocher') : (prev?.sex ? grp(['Sexe libre'], true, 'Sexe : aucune case') : ''),
+    grp([`${b.lo} à ${b.hi}`], diff([b.lo, b.hi], pb && [pb.lo, pb.hi]), 'Sérénité : valeurs à taper'),
   ].join('');
-  const tabs = `<div class="flt-tabs"><span class="${step.tab === 'etable' ? 'on' : ''}">ETABLE</span><span class="${step.tab === 'enclos' ? 'on' : ''}">ENCLOS${step.tab === 'enclos' ? ' · enclos ' + step.enclos : ''}</span></div>`;
-  const fert = `<div class="flt-s"><span class="h">Fertilité</span>${ck(step.fert.includes('fertile'), 'Fertile')}${ck(step.fert.includes('nonFeconde'), 'Non féconde')}${step.fert.includes('feconde') ? ck(true, 'Féconde') : ''}${step.fert.includes('sterile') ? ck(true, 'Stérile') : ''}</div>`;
-  const sex = `<div class="flt-s"><span class="h">Sexe</span>${ck(step.sex === 'F', '<b class="sex-F">♀</b> femelle')}${ck(step.sex === 'M', '<b class="sex-M">♂</b> mâle')}</div>`;
-  const ser = `<div class="flt-s"><span class="h">Sérénité</span><span class="ck on">de <b>${b.lo}</b> à <b>${b.hi}</b></span></div>`;
-  return `<details class="flt"${ui.fltOpen ? ' open' : ''}><summary data-act="fltToggle"><b>${idx + 1}/${total}</b>${sum}</summary>${tabs}${fert}${sex}${ser}</details>`;
+  return `<div class="flt2"><span class="n">${idx + 1}/${total}</span>${items}</div>`;
 }
 // Lecture d'une étape : captures fusionnées, puis correction manuelle éventuelle des quantités
 function stepParsed(sc, cur) {
