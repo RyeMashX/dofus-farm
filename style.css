@@ -143,3 +143,9 @@ ul.chk li { display: flex; align-items: baseline; gap: 6px; }
 ul.chk li b { width: 14px; text-align: center; }
 ul.chk li .k { width: 72px; flex: none; font-weight: 600; font-size: 12px; }
 ul.chk li.ok b { color: var(--sc); } ul.chk li.wait b, ul.chk li.wait .small { color: var(--accent); } ul.chk li.bad b, ul.chk li.bad .small { color: var(--ec); }
+
+.lect .sub { margin: 8px 0 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.lect .sub .ok { color: var(--sc); text-transform: none; letter-spacing: 0; font-weight: 400; } .lect .sub .wait { color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 400; } .lect .sub .bad { color: var(--ec); text-transform: none; letter-spacing: 0; font-weight: 400; }
+table.grid.mont td { padding: 2px 6px; } table.grid.mont td.r { text-align: right; width: 60px; }
+table.grid.mont tr.zero td { color: var(--muted); } table.grid.mont tr.tot td { border-top: 1px solid var(--line); }
+details.more summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 6px; }
