@@ -171,7 +171,6 @@ export const GAUGES = {
 
 // Mécanique (guide de l'éleveur DPLN, 3.7 : jauges d'enclos de 200 000)
 export const FERT_MAX = 20000;                 // endurance / maturité / amour pour être féconde
-export const STEP_REF = 12 * 3600;             // fenêtre de référence pour l'XP (12 h)
 export const XP_TIERS = [                       // [plancher, débit par seconde]
   [180000, 4], [140000, 3], [80000, 2], [0, 1],
 ];

@@ -338,6 +338,8 @@ details.det > summary { cursor: pointer; font-size: 13px; font-weight: 600; padd
 .ech-t0 span { position: absolute; transform: translateX(-50%); bottom: 0; white-space: nowrap; }
 .ech-t0 b { color: var(--accent); }
 .ech-g.mid { background: #4a4d55; }
-.ech-leg { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 8px; }
-.ech-leg i { display: inline-block; width: 14px; height: 6px; border-radius: 3px; margin-left: 6px; }
+.ech-leg { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; margin-top: 8px; }
+.ech-leg > span { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.ech-xm.end { transform: translateX(-100%); }
+.ech-leg i { display: inline-block; width: 14px; height: 6px; border-radius: 3px; }
 .lg-b { background: var(--accent); } .ech-leg i.lg-d { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); } .lg-x { background: repeating-linear-gradient(45deg, #f0b88488 0 3px, #f0b88422 3px 6px); }

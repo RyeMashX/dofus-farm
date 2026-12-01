@@ -229,7 +229,7 @@ function lotView(e, c) {
   // XP : niveau actuel, fin d'étape et fécondation sur une même barre ; jauge de l'enclos en dessous
   const L = pr.lv, span = Math.max(1, L.final - L.start), P = v => pctW(v - L.start, span);
   const xpb = `<div class="blk"><div class="blk-h">${gChip('XP')}<span class="bl-n">Niveau</span><span class="spacer"></span>
-      <span class="lv"><span class="muted">actuel</span> <b>${L.now}</b></span>${L.xpStep && L.endStep > L.now ? `<span class="lv"><span class="muted">fin d'étape</span> <b>${L.endStep}</b></span>` : ''}<span class="lv"><span class="muted">fécondation</span> <b class="lv-f">${L.final}</b></span></div>
+      <span class="lv"><span class="muted">actuel</span> <b>${L.now}</b></span>${L.xpStep && L.endStep > L.now ? `<span class="lv"><span class="muted">jauge vide</span> <b>${L.endStep}</b></span>` : ''}<span class="lv"><span class="muted">fécondation</span> <b class="lv-f">${L.final}</b></span></div>
     <div class="lvb"><i class="lvb-e" style="width:${P(L.endStep)}"></i><i class="lvb-n" style="width:${P(L.now)}"></i></div>
     <div class="lvt"><span>${L.start}</span><span>${L.final}</span></div>
     </div>`;
@@ -261,15 +261,15 @@ function echeances(busy, c) {
     const xpEnd = st.xp && st.xp.refAt > st.readyAt ? st.xp.refAt : null;
     return `<div class="ech-r"><div class="ech-l"><b>Enclos ${e.n}</b><span class="ech-s">${steps[st.step - 1].gauges.map(g => gChip(g.g)).join('')}<span class="muted">${st.step}/3</span></span></div>
       <div class="ech-t">${ticks.map(t => `<i class="ech-g${isMid(t) ? ' mid' : ''}" style="left:${X(t)}"></i>`).join('')}
-        <i class="ech-b" style="width:${X(st.readyAt)}"></i>${xpEnd ? `<i class="ech-x" style="left:${X(st.readyAt)};width:calc(${X(xpEnd)} - ${X(st.readyAt)})" title="Fenêtre d'XP : en attendant jusqu'à ${hm(xpEnd)}, le lot gagne encore de l'XP"></i>` : ''}
+        <i class="ech-b" style="width:${X(st.readyAt)}"></i>${xpEnd ? `<i class="ech-x" style="left:${X(st.readyAt)};width:calc(${X(xpEnd)} - ${X(st.readyAt)})" title="Jauge XP vide à ${hm(xpEnd)} : jusque-là, le lot gagne encore de l'XP"></i>` : ''}
         <span class="ech-m" style="left:${X(st.readyAt)}" title="Étape ${st.step} prête">${hm(st.readyAt)}</span>
-        ${xpEnd ? `<span class="ech-xm" style="left:${X(xpEnd)}" title="Fin de la fenêtre d'XP">${hm(xpEnd)}</span>` : ''}</div>
+        ${xpEnd ? `<span class="ech-xm${(xpEnd - t0) / span > 0.9 ? ' end' : ''}" style="left:${X(xpEnd)}" title="Jauge XP vide">${hm(xpEnd)}</span>` : ''}</div>
       <div class="ech-d">${fmtDur(st.remaining)}</div></div>`;
   }).join('');
   return `<div class="card"><h2>Prochaines échéances</h2>
     <div class="ech">
       <div class="ech-r ech-ax"><div></div><div class="ech-t0">${ticks.map(t => `<span style="left:${X(t)}">${tickLbl(t)}</span>`).join('')}</div><div></div></div>
-      ${rows}</div><div class="ech-leg muted small"><i class="lg-b"></i>en cours <i class="lg-d"></i>prête <i class="lg-x"></i>XP en plus si tu attends</div></div>`;
+      ${rows}</div><div class="ech-leg muted small"><span><i class="lg-b"></i>en cours</span><span><i class="lg-d"></i>prête</span><span><i class="lg-x"></i>XP jusqu'à jauge vide</span></div></div>`;
 }
 function xpGaugeForm(e) {
   return `<div class="form row small"><label>Jauge XP <input class="num" type="number" id="xpg" value="${Math.round(e.xpGauge)}"></label><button class="small primary" data-act="setXpGauge" data-n="${e.n}">OK</button></div>`;

@@ -107,6 +107,7 @@ test('courbe d\'XP : valeurs exactes aux niveaux 100 et 200, forme du graphique 
 test('coût d\'un lot à partir des prix', () => {
   const c = lotCost({ xpFuel: 'philtre', prices: { extrait: 1000, philtre: 3000 } });
   assert.equal(c.pts.philtre, 120000);
-  assert.ok(Math.abs(c.pts.extrait - (66000 + 26400)) < 10);
-  assert.ok(Math.abs(c.total - (9240 + 36000)) < 5);
+  // jauge vidée à chaque étape d'XP : 2 × (60 000 en Philtres + 80 000 en Extraits)
+  assert.ok(Math.abs(c.pts.extrait - (66000 + 160000)) < 10);
+  assert.ok(Math.abs(c.total - (22600 + 36000)) < 5);
 });

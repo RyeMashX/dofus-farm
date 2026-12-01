@@ -1,6 +1,6 @@
 // Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
 import {
-  TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, STEP_REF, XP_TIERS, FUELS, SIZES,
+  TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, XP_TIERS, FUELS, SIZES,
   OPTI_BONUS, OPTI_PRICES_DEFAULT, pairId, CHILDREN_OF,
 } from './data.js';
 
@@ -96,21 +96,21 @@ export const prob = (L1, L2, opti) => Math.min(1, 0.30 + 0.0015 * ((L1 || 1) + (
 // Niveau atteint par un lot standard : deux étapes d'XP de 12 h avec la jauge remplie au plafond du carburant
 export function stdLot(settings) {
   const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
-  const xp = 2 * xpDrain(cap, STEP_REF).consumed;
+  const xp = 2 * cap;                              // XP des étapes 1 et 3, jauge vidée à chaque fois
   return { xp, level: levelFromXp(xp) };
 }
 
 // ---- Coût d'un lot standard à partir des prix (Gigantesques, 10 000 points) --------------------
 // Fécondité : 60 000 points + décalage moyen (4 000) + marge moyenne de la Bleue (2 000), en Extraits.
-// XP : deux recharges de la jauge, chacune égale à 12 h de consommation, réparties par carburant selon le tier.
+// XP : deux recharges complètes de la jauge (vidée à chaque étape d'XP), réparties par carburant selon le tier.
 export function lotCost(settings) {
   const pr = settings.prices || {};
   const per = f => (pr[f] ?? 0) / 10000;
   const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
   const pts = { extrait: 66000, philtre: 0, potion: 0, elixir: 0 };
   const bands = [['elixir', 180000], ['potion', 140000], ['philtre', 80000], ['extrait', 0]];
-  let lvl = cap, t = STEP_REF;
-  while (t > 1e-9 && lvl > 0) {
+  let lvl = cap, t = Infinity;
+  while (lvl > 0) {
     const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
     const dt = Math.min(t, (lvl - floor) / r), used = dt * r;
     pts[bands.find(([, f]) => floor === f)[0]] += 2 * used;
@@ -146,11 +146,12 @@ export function stepStatus(enc, now, settings) {
   const out = { step: lot.step, st, elapsed, fertDone, readyAt, remaining: Math.max(0, st.dur - elapsed) };
   if (st.xp) {
     const nowXp = xpDrain(enc.xpGauge, elapsed).consumed;
-    const refXp = xpDrain(enc.xpGauge, Math.max(elapsed, STEP_REF)).consumed;
+    // Référence : la jauge XP de l'enclos vidée entièrement (au-delà, plus aucun gain)
+    const refXp = enc.xpGauge, emptyIn = xpTimeFor(enc.xpGauge, enc.xpGauge);
     const base = (lot.xp0 || 0) + (lot.xp || 0);
     const after3 = lot.step === 1 ? stdSecond(settings) : 0; // XP encore à venir à l'étape 3
     out.xp = {
-      now: nowXp, ref: refXp, refAt: lot.stepStart + STEP_REF * 1000,
+      now: nowXp, ref: refXp, refAt: lot.stepStart + emptyIn * 1000,
       levelNow: levelFromXp(base + nowXp + after3), levelRef: levelFromXp(base + refXp + after3),
       gaugeNow: xpDrain(enc.xpGauge, elapsed).level,
     };
@@ -192,7 +193,7 @@ function xpLevels(enc, st, settings) {
     xpStep: st.xp != null,
   };
 }
-const stdSecond = settings => xpDrain(FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap, STEP_REF).consumed;
+const stdSecond = settings => FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
 
 // ---- Inventaire -----------------------------------------------------------------------------
 export function inventory(state, sp) {
