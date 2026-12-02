@@ -64,7 +64,8 @@ function fuelItems(points, fuel, g) {
   return compose(points).map(c => {
     const name = `${SIZE_ART[c.size] ? SIZE_ART[c.size] + ' ' : ''}${FUEL_ART[fuel]} ${g === 'XP' ? "d'Expérience de monture" : GAUGES[g].fuel}`;
     const src = fuelImg(fuel, g, c.size);
-    return `<span class="fi" title="${esc(name)} · ${fmtInt(SIZES_PTS[c.size])} points">${src ? `<img alt="" loading="lazy" src="${src}">` : `<span class="fi-t">${esc(c.size)}</span>`}<b>x${c.n}</b></span>`;
+    // l'image ne distingue pas les tailles : on écrit la taille à côté
+    return `<span class="fi" title="${esc(name)} · ${fmtInt(SIZES_PTS[c.size])} points">${src ? `<img alt="" loading="lazy" src="${src}">` : ''}<span class="fi-sz">${esc(c.size)}</span><b>x${c.n}</b></span>`;
   }).join('');
 }
 function gaugeInstr(gauge, enc, refillFrom) {

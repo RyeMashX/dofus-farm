@@ -267,3 +267,17 @@ test('niveau d\'éleveur : enclos et filets disponibles ; pénibilité dans la r
   assert.equal(no.use, false);
   assert.equal(yes.use, true);
 });
+
+test('sérénité saisie hors de la bande estimée : prise telle quelle, l\'autre bord suit', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepNeeds } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 4, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 4, ids: [1] }, t0);       // B5 estimée : 2000 à 3999
+  s = act(s, 'setSer', { n: 1, which: 'hi', value: 1481 }, t0);   // en jeu, la plus haute est à 1 481
+  assert.equal(s.enclos[0].sim.hi.s, 1481);
+  assert.equal(s.enclos[0].sim.lo.s, 1481);
+  assert.equal(stepNeeds(s.enclos[0], 4, 2, t0).find(n => n.g === 'S-').dose, 1482);
+  assert.deepEqual(compose(1482).map(c => c.size), ['Minuscule']);
+});

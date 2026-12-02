@@ -443,3 +443,4 @@ table.nets tr.dim { opacity: .45; }
 .netpick .seg-in > button { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; padding: 3px 8px; }
 .netpick .seg-in small { font-size: 9.5px; font-weight: 500; opacity: .8; }
 table.opti td, table.opti th { padding: 3px 2px; } table.opti input.num { width: 64px; } table.opti input.num.tiny { width: 44px; }
+.fi-sz { font-size: 10px; color: var(--muted); margin: 0 2px; }

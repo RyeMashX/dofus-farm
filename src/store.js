@@ -169,8 +169,10 @@ export function act(state, type, p = {}, now = Date.now()) {
       settle(enc, now);
       const sim = enc.sim, s0 = enc.lot.serStart || [BANDS[enc.lot.band].lo, BANDS[enc.lot.band].hi];
       const d = sim.lo.s - s0[0], v = Math.max(-5000, Math.min(5000, Math.round(p.value)));
-      if (p.which === 'lo') { sim.lo.s = Math.min(v, sim.hi.s); enc.lot.serStart = [sim.lo.s - d, s0[1]]; }
-      else { sim.hi.s = Math.max(v, sim.lo.s); enc.lot.serStart = [s0[0], sim.hi.s - d]; }
+      // la valeur lue en jeu prime sur la bande estimée : si elle sort de l'intervalle, l'autre bord suit
+      if (p.which === 'lo') { sim.lo.s = v; if (sim.hi.s < v) sim.hi.s = v; }
+      else { sim.hi.s = v; if (sim.lo.s > v) sim.lo.s = v; }
+      enc.lot.serStart = [sim.lo.s - d, sim.hi.s - d];
       sim.doneAt = null; invalidate(enc);
       log(s, now, `Enclos ${p.n} : sérénité ${p.which === 'lo' ? 'la plus basse' : 'la plus haute'} à ${v}`);
       break;
