@@ -585,6 +585,7 @@ function viewLignees(c) {
     if (n.feconde) tags.push(`<span class="badge ok">${n.feconde} féconde${n.feconde > 1 ? 's' : ''}</span>`);
     if (n.lot) tags.push(`<span class="badge info">${n.lot} en enclos</span>`);
     if (n.etable) tags.push(`<span class="badge">${n.etable} en étable</span>`);
+    if (n.sterile && p.recycle) tags.push(`<span class="badge" title="Stériles à recycler par clonage (un clone pour deux stériles)">${n.sterile} stérile${n.sterile > 1 ? 's' : ''}</span>`);
     if (n.jobs > 1e-6) tags.push(`<span class="badge acc" title="≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} accouplements prévus pour ${Math.ceil(n.jobs - 1e-6)} naissance(s), réussite estimée ${pct(p.pStd(n.k))}">à naître : ${Math.ceil(n.jobs - 1e-6)}</span>`);
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
     const line = `<span class="node">${mtag(n.k, `<span class="muted small">gen ${t.gen}</span>`)}${tags.join('')}</span>`;
@@ -717,6 +718,8 @@ function viewSettings() {
     <div class="row"><label>Niveau d'éleveur <input class="num" type="number" min="1" max="200" id="s-level" value="${s.breederLevel ?? 100}"></label>
       <span class="muted small">${enclosFromLevel(s.breederLevel ?? 100)} enclos · filets : ${NETS.filter(n => (s.breederLevel ?? 100) >= n.level).map(n => n.label.replace('Filet de capture ', 'filet ').replace('Filet ', '').toLowerCase()).join(', ')}</span></div>
     <div class="row"><label>Horizon des cibles <select id="s-horizon">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="s-recycle" ${s.recycle !== false ? 'checked' : ''}> Les montures sont toujours recyclées</label></div>
+    <p class="note">Deux stériles de même génération donnent un clone fertile (l'un des deux, 50/50). Coché, chaque monture neuve compte pour 2 utilisations en moyenne : captures, parents à faire naître et règle de l'Optimakina en tiennent compte.</p>
     <div class="row"><label>Carburant de la jauge XP <select id="s-xpfuel">${Object.entries(FUELS).map(([k, f]) => `<option value="${k}" ${k === s.xpFuel ? 'selected' : ''}>${f.label} (jusqu'à ${fmtInt(f.cap)})</option>`).join('')}</select></label></div>
     <p class="note">Avec ce carburant, un lot sort au niveau ${std.level} environ (${fmtInt(std.xp)} XP : jauge vidée aux étapes 1 et 3). Courbe d'XP recalée sur les valeurs exactes des niveaux 100 et 200 et sur le graphique de DPLN.</p>
     <h3>Prix (kamas)</h3>
@@ -901,7 +904,7 @@ function onClick(ev) {
     }
     case 'saveSettings': {
       const sp = $('#s-species').value;
-      run('settings', { species: sp, breederLevel: Math.max(1, Math.min(200, +$('#s-level').value || 1)), optiMarkup: Object.fromEntries([...root.querySelectorAll('[data-markup]')].map(i => [i.dataset.markup, Math.max(0, +i.value || 0)])), horizon: +$('#s-horizon').value, xpFuel: $('#s-xpfuel').value, prices: { ...Object.fromEntries([...root.querySelectorAll('[data-price]')].map(i => [i.dataset.price, Math.max(0, +i.value || 0)])), nets: (() => { const o = { multi: {}, renf: {}, multiRenf: {} }; for (const i of root.querySelectorAll('[data-net]')) { const x = Math.max(0, +i.value || 0); if (i.dataset.sp) o[i.dataset.net][i.dataset.sp] = x; else o[i.dataset.net] = x; } return o; })() } });
+      run('settings', { species: sp, breederLevel: Math.max(1, Math.min(200, +$('#s-level').value || 1)), optiMarkup: Object.fromEntries([...root.querySelectorAll('[data-markup]')].map(i => [i.dataset.markup, Math.max(0, +i.value || 0)])), horizon: +$('#s-horizon').value, recycle: $('#s-recycle').checked, xpFuel: $('#s-xpfuel').value, prices: { ...Object.fromEntries([...root.querySelectorAll('[data-price]')].map(i => [i.dataset.price, Math.max(0, +i.value || 0)])), nets: (() => { const o = { multi: {}, renf: {}, multiRenf: {} }; for (const i of root.querySelectorAll('[data-net]')) { const x = Math.max(0, +i.value || 0); if (i.dataset.sp) o[i.dataset.net][i.dataset.sp] = x; else o[i.dataset.net] = x; } return o; })() } });
       for (const i of root.querySelectorAll('[data-opti]')) S = act(S, 'optiPrice', { sp: i.dataset.sp, gen: +i.dataset.opti, price: i.value === '' ? null : +i.value });
       save(S); render(); done('Réglages enregistrés', false); break;
     }

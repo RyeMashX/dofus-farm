@@ -294,3 +294,20 @@ test('Fait : la jauge reçoit les carburants entiers versés (Minuscule = 2 000)
   assert.equal(s.enclos[0].sim.g['S-'], 2000);
   assert.equal(s.enclos[0].sim.g.M, 20000);
 });
+
+test('recyclage : les besoins en parents et en captures sont divisés par 2, un stérile vaut un demi-clone', async () => {
+  const { newState } = await import('../src/store.js');
+  const s = newState();
+  s.created = { 'muldo:Doré': 1, 'muldo:Roux': 1, 'muldo:Indigo': 1, 'muldo:Ebène': 1, 'muldo:Orchidée': 1, 'muldo:Pourpre': 1 };
+  s.settings.horizon = 1;
+  const on = buildPlan(s);
+  const off = buildPlan({ ...s, settings: { ...s.settings, recycle: false } });
+  const cap = p => Object.values(p.capture).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(cap(on) - cap(off) / 2) < 1e-6);
+  assert.equal(on.attempts['muldo:Doré|Pourpre'], off.attempts['muldo:Doré|Pourpre']);
+  // deux stériles en stock couvrent un demi + un demi
+  const k = Object.keys(off.capture)[0];
+  s.mounts.push({ id: 1, type: k, sex: 'M', state: 'sterile', loc: 0, level: 1 }, { id: 2, type: k, sex: 'F', state: 'sterile', loc: 0, level: 1 });
+  const on2 = buildPlan(s);
+  assert.ok(Math.abs((on.capture[k] || 0) - (on2.capture[k] || 0) - 1) < 1e-6);
+});

@@ -395,11 +395,14 @@ export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup 
 export function typeValues(sp, settings) {
   const L = stdLot(settings).level, V = {}, opti = {};
   const { perMount: fert } = lotCost(settings), g1 = bestNet(settings, sp).perMount;
+  // Recyclage : un parent consommé devient stérile ; deux stériles de même génération donnent un clone fertile
+  // (l'un des deux, 50/50). En moyenne chaque parent rend un demi-clone, à refaire féconder.
+  const use = x => settings.recycle === false ? V[x] : 0.5 * V[x] + 0.5 * fert;
   for (const t of TYPES_BY_SP[sp]) {
     if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
     let best = Infinity, bestOpti = false;
     for (const [a, b] of t.recipes) {
-      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: V[a] + V[b], price: optiPrice(settings, sp, t.gen), fert, markup: markupFor(settings, t.gen) });
+      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: use(a) + use(b), price: optiPrice(settings, sp, t.gen), fert, markup: markupFor(settings, t.gen) });
       const v = c.use ? c.costYes : c.costNo;
       if (v < best) { best = v; bestOpti = c.use; }
     }
@@ -422,8 +425,12 @@ export function buildPlan(state) {
   const g0 = uncreated.length ? Math.min(...uncreated.map(t => t.gen)) : null;
   const targets = g0 == null ? [] : uncreated.filter(t => t.gen <= g0 + H - 1).sort((a, b) => b.gen - a.gen).map(t => t.key);
 
-  const avail = {}, allocated = {}, jobs = {}, attempts = {}, capture = {}, prio = {}, recipeOf = {};
-  for (const [k, c] of Object.entries(inv)) avail[k] = tot(c.etable) + tot(c.lot) + tot(c.feconde);
+  // Recyclage (réglage, actif par défaut) : chaque monture neuve sert en moyenne 2 fois (elle, puis la suite de
+  // ses clones : 1 + 1/2 + 1/4…). Les besoins des parents sont comptés en montures neuves, donc divisés par 2,
+  // et un stérile en stock vaut un demi-clone.
+  const recycle = s.recycle !== false, f = recycle ? 0.5 : 1;
+  const avail = {}, ster = {}, allocated = {}, fromSterile = {}, jobs = {}, attempts = {}, capture = {}, prio = {}, recipeOf = {};
+  for (const [k, c] of Object.entries(inv)) { avail[k] = tot(c.etable) + tot(c.lot) + tot(c.feconde); ster[k] = recycle ? 0.5 * tot(c.sterile) : 0; }
   const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
 
   const bestRecipe = k => {
@@ -438,13 +445,15 @@ export function buildPlan(state) {
     prio[k] = Math.max(prio[k] || 0, root);
     const take = Math.min(avail[k] || 0, q);
     if (take > 0) { avail[k] -= take; add(allocated, k, take); q -= take; }
+    const tk = Math.min(ster[k] || 0, q);
+    if (tk > 0) { ster[k] -= tk; add(fromSterile, k, tk); q -= tk; }
     if (q <= 1e-9) return;
     const t = TYPES[k];
     if (t.gen === 1) { add(capture, k, q); return; }
     const r = recipeOf[k] || (recipeOf[k] = bestRecipe(k));
     const att = q / pStd(k);
     add(jobs, k, q); add(attempts, k, att);
-    need(r[0], att, root); need(r[1], att, root);
+    need(r[0], att * f, root); need(r[1], att * f, root);
   };
   for (const k of targets) {
     if ((jobs[k] || 0) > 0 || (capture[k] || 0) > 0 || (allocated[k] || 0) > 0) continue;
@@ -458,7 +467,7 @@ export function buildPlan(state) {
     const n = Math.min(tot(c?.etable), Math.max(0, Math.round(a - ahead + 1e-6)));
     if (n > 0) fromEtable[k] = n;
   }
-  return { sp, g0, H, targets, jobs, attempts, capture, allocated, prio, fromEtable, recipeOf, V, opti, L, inv, pStd };
+  return { sp, g0, H, targets, jobs, attempts, capture, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, V, opti, L, inv, pStd };
 }
 
 // ---- Choix des lots -------------------------------------------------------------------------
@@ -591,7 +600,7 @@ export function tree(plan, state, k, depth = 0, seen = new Set()) {
   const t = TYPES[k], c = plan.inv[k];
   const node = {
     k, gen: t.gen, created: !!(state.created || {})[k],
-    etable: tot(c?.etable), lot: tot(c?.lot), feconde: tot(c?.feconde),
+    etable: tot(c?.etable), lot: tot(c?.lot), feconde: tot(c?.feconde), sterile: tot(c?.sterile),
     jobs: plan.jobs[k] || 0, attempts: plan.attempts[k] || 0, capture: plan.capture[k] || 0, children: [],
   };
   const r = plan.recipeOf[k];
