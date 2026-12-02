@@ -1,6 +1,6 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
 import { TYPES, OPTI_PRICES_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
-import { xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds } from './engine.js';
+import { compose, xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds } from './engine.js';
 import { BANDS } from './data.js';
 
 export const STORAGE_KEY = 'elevage-dofus-v1';
@@ -40,7 +40,11 @@ function freezeGauges(enc, at) { settle(enc, at); enc.sim.doneAt = null; delete 
 // Verse ce qu'il faut pour l'étape `step` (les jauges déjà remplies au-delà ne sont pas vidées)
 function pourStep(enc, step, at) {
   const needs = stepNeeds(enc, enc.lot.band, step, at);
-  for (const n of needs) if (n.g !== 'XP') enc.sim.g[n.g] = Math.max(enc.sim.g[n.g] || 0, n.dose);
+  // on verse des carburants entiers (multiples de 2 000) : la jauge reçoit ce qui est réellement versé
+  for (const n of needs) if (n.g !== 'XP') {
+    const poured = compose(n.pour).reduce((t, c) => t + c.pts, 0);
+    enc.sim.g[n.g] = (enc.sim.g[n.g] || 0) + poured;
+  }
   enc.sim.doneAt = null; delete enc.active; invalidate(enc);
 }
 export function act(state, type, p = {}, now = Date.now()) {

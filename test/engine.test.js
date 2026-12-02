@@ -281,3 +281,16 @@ test('sérénité saisie hors de la bande estimée : prise telle quelle, l\'autr
   assert.equal(stepNeeds(s.enclos[0], 4, 2, t0).find(n => n.g === 'S-').dose, 1482);
   assert.deepEqual(compose(1482).map(c => c.size), ['Minuscule']);
 });
+
+test('Fait : la jauge reçoit les carburants entiers versés (Minuscule = 2 000), pas le besoin exact', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 4, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 4, ids: [1] }, t0);
+  s = act(s, 'setSer', { n: 1, which: 'hi', value: 1481 }, t0);
+  s = act(s, 'advance', { n: 1, at: t0 + 20000e3 }, t0 + 20000e3);
+  assert.equal(s.enclos[0].lot.step, 2);
+  assert.equal(s.enclos[0].sim.g['S-'], 2000);
+  assert.equal(s.enclos[0].sim.g.M, 20000);
+});
