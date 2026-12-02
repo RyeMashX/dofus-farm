@@ -819,7 +819,7 @@ function stepG1(s) {
     ${infoBox('i2', `<p>Prix d'un filet ÷ montures obtenues par filet = prix d'une monture capturée. Les montures par filet sont modifiables (valeurs par défaut : universel 1, multiplicateur 2, renforcé 4, multiplicateur renforcé 8). Les filets au-dessus de ton niveau d'éleveur sont grisés.</p><p>Le prix calculé vaut pour toutes les couleurs de génération 1 ; tu peux l'écraser couleur par couleur (champ vide = valeur calculée).</p>`)}
     ${nets}<div class="sec-h" style="margin-top:8px">Filet utilisé</div>${picks}
     <div class="row" style="margin-top:8px">${spSel}</div>
-    <div class="tiles wide">${g1.map(t => mtile(t.key, `${setInp(`priceOverride.${t.key}`, s.priceOverride?.[t.key] ?? '', Math.round(bn.perMount), 'tiny')}${resetBtn(`priceOverride.${t.key}`, s.priceOverride?.[t.key] != null)}`)).join('')}</div></div>`;
+    <div class="tiles prices">${g1.map(t => mtile(t.key, `${setInp(`priceOverride.${t.key}`, s.priceOverride?.[t.key] ?? '', Math.round(bn.perMount), 'tiny')}${resetBtn(`priceOverride.${t.key}`, s.priceOverride?.[t.key] != null)}`)).join('')}</div></div>`;
 }
 // Étape 3 : prix par génération et Optimakina. Génération après génération : la décision pour la gen g utilise
 // les prix de la gen g-1, puis donne le prix de la gen g, qui sert à la gen g+1.
@@ -836,7 +836,7 @@ function stepGens(s) {
       <span class="op-i" ${stop}>${setInp(`optiMarkup.${r.gen}`, s.optiMarkup?.[r.gen] ?? '', markupFor(s, r.gen), 'tiny')}</span>
       <span class="op-n${r.nUse ? '' : ' sel'}">${kk(r.costNo)}</span><span class="op-n${r.nUse ? ' sel' : ''}">${kk(r.costYes)}</span>${verdict(r)}</summary>
     <div class="op-d"><p class="note">Réussite ${pc(r.p0)} sans, ${pc(r.p1)} avec Optimakina. Prix d'une gen ${r.gen} neuve, type par type (le prix retenu sert à la génération suivante) :</p>
-    <div class="tiles wide">${r.items.map(i => mtile(i.k, `${i.use ? '<span class="badge acc" title="Faite avec Optimakina">makina</span>' : ''}${setInp(`priceOverride.${i.k}`, i.over ? s.priceOverride[i.k] : '', Math.round(i.calcN), 'tiny')}${resetBtn(`priceOverride.${i.k}`, i.over)}`)).join('')}</div></div></details>`;
+    <div class="tiles prices">${r.items.map(i => mtile(i.k, `${setInp(`priceOverride.${i.k}`, i.over ? s.priceOverride[i.k] : '', Math.round(i.calcN), 'tiny')}${resetBtn(`priceOverride.${i.k}`, i.over)}`, '', '', i.use ? '<span class="mk">avec Optimakina</span>' : 'sans Optimakina')).join('')}</div></div></details>`;
   return `<div class="card"><div class="title"><h2>3 · Prix par génération et Optimakina · ${esc(SPECIES[sp].plural)}</h2>${infoBtn('i3')}</div>
     ${infoBox('i3', `<p>Le calcul avance <b>de génération en génération</b> : pour la gen 2, on part des prix de la gen 1 (étape 1) ; on décide s'il faut une Optimakina ; cela donne le prix de la gen 2, qui sert à calculer la gen 3, et ainsi de suite. Il n'y a donc pas de boucle.</p>
       <ul><li><b>Parents</b> : prix neuf + carburant pour les rendre féconds (étape 2). Avec le recyclage, un parent rend en moyenne un demi-clone : il ne compte que pour la moitié de son prix neuf, plus le carburant.</li>
