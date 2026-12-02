@@ -54,6 +54,8 @@ const gChip = g => {
   const d = GAUGES[g], cls = g.startsWith('S') ? 'S' : g;
   return `<span class="g ${cls}" title="${esc(d.label)}">${GSVG[g] ?? esc(d.icon)}</span>`;
 };
+// Même libellé partout : heure à laquelle l'étape est devenue prête, puis depuis combien de temps
+const readySince = (st, now) => `Prête depuis ${fmtTime(st.readyAt, now)} · ${fmtDur(Math.max(0, (now - st.readyAt) / 1000))}`;
 // Une jauge à activer : icône, nom, valeur à atteindre, puis les carburants à verser (image DofusDB et quantité)
 const SIZES_PTS = Object.fromEntries(SIZES);
 const FUEL_ART = { extrait: 'Extrait', philtre: 'Philtre', potion: 'Potion', elixir: 'Élixir' };
@@ -145,7 +147,7 @@ function stepCard(e, c) {
       ? `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b> si tu avances maintenant, <b>${st.xp.levelRef}</b> si tu attends ${fmtTime(st.xp.refAt, c.now)}. Soit +${(dLvl * 0.3).toFixed(1)} % de chance sur un accouplement entre deux montures de ce lot.</p>`
       : `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b>.</p>`;
   }
-  const head = `<div class="title"><h2>Enclos ${e.n} · étape ${st.step} → ${st.step < 3 ? st.step + 1 : 'sortie'}</h2><span class="badge ${late > 3600 ? 'acc' : 'ok'}">prête depuis ${fmtDur(late)}</span></div>`;
+  const head = `<div class="title"><h2>Enclos ${e.n} · étape ${st.step} → ${st.step < 3 ? st.step + 1 : 'sortie'}</h2><span class="badge ${late > 3600 ? 'acc' : 'ok'}">${readySince(st, c.now)}</span></div>`;
   let body;
   if (st.step < 3) {
     const next = steps[st.step];
@@ -156,8 +158,8 @@ function stepCard(e, c) {
       <div class="row small"><label>Niveau affiché en jeu (facultatif) <input class="num" type="number" min="1" max="200" id="lvl${e.n}"></label></div>`;
   }
   return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${groupTiles(lot.ids)}${xp}
-    <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">Fait</button>
-    <label class="small muted">à <input type="time" id="at${e.n}"></label><span class="spacer"></span>
+    <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">${ui.open === 'at' + e.n ? 'Fait à' : 'Fait'}</button>
+    ${ui.open === 'at' + e.n ? `<input type="time" id="at${e.n}" title="Heure à laquelle tu l'as fait en jeu">` : `<button class="link small" data-act="toggle" data-k="at${e.n}" title="Si tu l'as fait en jeu plus tôt, donne l'heure réelle">fait plus tôt ?</button>`}<span class="spacer"></span>
     <button class="link small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">vérifier (scan)</button>
 </div></div>`;
 }
@@ -257,7 +259,7 @@ function lotView(e, c) {
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
     ${encGauges(e, c)}
     <div class="lotbox"><div class="lotbox-h"><b>Montures</b><span class="muted small">${e.lot.ids.length}</span><span class="spacer"></span><span class="badge ${st.blocked ? 'bad' : st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
-      <div class="row small">${st.blocked ? `<span class="warnline" style="margin:0">⚠ Bloquée : ${esc(st.blocked)}</span>` : `<span class="nowrap">${st.fertDone ? `<b class="ok">Prête</b> depuis ${fmtTime(st.readyAt, c.now)}` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span>`}</div>
+      <div class="row small">${st.blocked ? `<span class="warnline" style="margin:0">⚠ Bloquée : ${esc(st.blocked)}</span>` : `<span class="nowrap">${st.fertDone ? `<b class="ok">${readySince(st, c.now)}</b>` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span>`}</div>
       ${frise}
       <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
       ${ui.open === 'mm' + e.n ? lotEdit(e) : groupTiles(e.lot.ids)}
