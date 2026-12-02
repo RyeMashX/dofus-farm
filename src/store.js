@@ -285,7 +285,7 @@ export function migrate(s) {
   }
   settings.fuelTier = { E: 'extrait', M: 'extrait', A: 'extrait', 'S+': 'extrait', 'S-': 'extrait', XP: settings.xpFuel || 'philtre', ...(settings.fuelTier || {}) };
   settings.xpFuel = settings.fuelTier.XP;
-  for (const k of ['kpi', 'netMounts', 'genLevel', 'priceOverride']) if (typeof settings[k] !== 'object' || settings[k] === null) settings[k] = {};
+  for (const k of ['kpi', 'netMounts', 'genLevel', 'genProb', 'priceOverride']) if (typeof settings[k] !== 'object' || settings[k] === null) settings[k] = {};
   if (settings.xpExtraH == null) settings.xpExtraH = 0;
   // les Optimakina dragodinde et volkorne n'ont pas les prix des muldos : on retire la copie par défaut
   const same = o => o && Object.keys(OPTI_PRICES_DEFAULT).every(g => o[g] === OPTI_PRICES_DEFAULT[g]);

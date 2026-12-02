@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, stdProb, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -737,24 +737,6 @@ function viewCollection() {
     }).join('');
 }
 
-// Réglages : réussite d'un accouplement et décision Optimakina, génération par génération, méthode expliquée
-function optiCard(s) {
-  const sp = ui.optSp || s.species, T = optiTable(s, sp), fert = T.fert;
-  const pc = x => `${Math.round(x * 100)} %`;
-  const k = v => v >= 1e4 ? `${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} k` : fmtInt(Math.round(v));
-  const verdict = r => r.price == null ? '<span class="vd na">prix ?</span>' : r.p0 >= 1 ? '<span class="vd na">inutile</span>'
-    : r.nUse === r.items.length ? '<span class="vd ok">Oui</span>' : r.nUse === 0 ? '<span class="vd no">Non</span>' : `<span class="vd part">${r.nUse}/${r.items.length}</span>`;
-  const row = r => `<details class="opr o4"><summary><span class="op-g">${r.gen}</span><span class="op-p">${Math.round(r.p0 * 100)} <span class="muted">→</span> ${pc(r.p1)}</span><span class="op-i" onclick="event.stopPropagation()">${setInp(`optiPrices.${sp}.${r.gen}`, s.optiPrices?.[sp]?.[r.gen] ?? '', sp === 'muldo' ? OPTI_PRICES_DEFAULT[r.gen] : '', 'tiny')}</span><span class="op-i" onclick="event.stopPropagation()">${setInp(`optiMarkup.${r.gen}`, s.optiMarkup?.[r.gen] ?? '', markupFor(s, r.gen), 'tiny')}</span><span class="op-n">${k(r.saving)}</span>${verdict(r)}</summary>
-    <div class="op-d"><p class="note">Refaire une gen ${r.gen} coûte environ ${kamas(Math.round(r.redo))} (médiane). Gain : +${pc(r.p1 - r.p0)} × ce coût × (1 + ${r.markup} % de pénibilité).</p>
-    <div class="tiles wide">${r.items.map(i => mtile(i.k, `<span class="small muted">${k(i.saving)}</span>${r.price == null ? '' : i.use ? '<b class="ok">✓</b>' : '<b class="muted">✗</b>'}`)).join('')}</div></div></details>`;
-  return `<div class="card"><div class="title"><h2>4 · Optimakina · ${esc(SPECIES[sp].plural)}</h2>${infoBtn('i4')}</div>
-    ${infoBox('i4', `<ul><li><b>Réussite</b> d'un accouplement : 30 % + 0,15 % × (niveau 1 + niveau 2), niveaux de l'étape 3. L'Optimakina ajoute 20 points (plafond 100 %).</li>
-      <li><b>Gain</b> de l'Optimakina : points gagnés × coût de refaire la monture visée en cas d'échec (étape 3) × (1 + pénibilité de la génération).</li>
-      <li><b>Décision</b> : on la met si son prix est inférieur au gain. La pénibilité compte le temps passé à refaire une monture : faible en gen 2, forte en gen 9.</li>
-      <li>Les colonnes Prix et Pénibilité se modifient directement ; clique une ligne pour le détail par type.</li></ul>`)}
-    <div class="op-h4"><span></span><span>Gen</span><span>Réussite</span><span>Prix</span><span title="Pénibilité, en %">Pénib.</span><span>Gain</span><span>Makina</span></div>
-    ${T.rows.map(row).join('')}</div>`;
-}
 const NET_SHORT = { universel: 'Universel', multi: 'Multi', renf: 'Renforcé', multiRenf: 'Multi renf.' };
 // ---- Réglages -----------------------------------------------------------------------------------
 // ---- Réglages : général, puis la chaîne de calcul en 4 étapes ---------------------------------
@@ -767,11 +749,15 @@ const FUEL_ORDER = ['extrait', 'philtre', 'potion', 'elixir'];
 const FUEL_TINY = { extrait: 'Ext.', philtre: 'Phil.', potion: 'Pot.', elixir: 'Élix.' };
 const hm = sec => fmtDur(sec);
 // Valeur calculée, écrasable : tuile avec la valeur retenue ; « manuel ↺ » si elle est écrasée (clic : retour au calcul)
+const ICO_RESET = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 6.2A5 5 0 1 1 3 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M2.6 2.8v3.6h3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// bouton « revenir à la valeur calculée », place réservée même quand il est caché (pas de décalage)
+const resetBtn = (path, on, tip = 'Revenir à la valeur calculée') => `<button class="icob rst${on ? '' : ' hid'}" data-act="unset" data-path="${path}" title="${esc(tip)}" ${on ? '' : 'tabindex="-1"'}>${ICO_RESET}</button>`;
 function kpiTile(label, path, calc, over, show, kind = 'num', toInput = x => Math.round(x)) {
-  const k = 'kpi-' + path, isOver = over != null;
-  return `<div class="kpi2${isOver ? ' over' : ''}"><div class="k2-l">${label}</div><div class="k2-v">${show(isOver ? over : calc)}</div>
-    ${isOver ? `<button class="ovr" data-act="unset" data-path="${path}" title="Valeur calculée : ${esc(show(calc))}. Clique pour y revenir.">manuel ↺</button>`
-      : ui.open === k ? setInp(path, '', toInput(calc), 'tiny', kind) : `<button class="link small" data-act="toggle" data-k="${k}">écraser</button>`}</div>`;
+  const k = 'kpi-' + path, isOver = over != null, editing = ui.open === k;
+  return `<div class="kpi2${isOver ? ' over' : ''}"><div class="k2-h"><span class="k2-l">${label}</span>
+      ${isOver ? resetBtn(path, true, `Valeur calculée : ${show(calc)}`) : `<button class="icob" data-act="toggle" data-k="${k}" title="Écraser la valeur calculée">${ICO_EDIT}</button>`}</div>
+    ${editing && !isOver ? setInp(path, '', toInput(calc), '', kind) : `<div class="k2-v">${show(isOver ? over : calc)}</div>`}
+    ${isOver ? '<span class="k2-m">valeur manuelle</span>' : ''}</div>`;
 }
 function viewSettings() {
   const s = S.settings, sp = s.species, L = s.breederLevel ?? 100;
@@ -780,8 +766,13 @@ function viewSettings() {
     <div class="row"><label>Niveau d'éleveur ${setInp('breederLevel', L, '', '', 'int')}</label>
       <span class="muted small">${enclosFromLevel(L)} enclos · filets : ${NETS.filter(n => L >= n.level).map(n => NET_SHORT[n.k].toLowerCase()).join(', ')}</span></div>
     <div class="row"><label>Horizon des cibles <select data-set="horizon" data-kind="int">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
-    <p class="note">Le prix des montures et le choix de l'Optimakina se calculent en 4 étapes ci-dessous. Chaque champ s'enregistre tout seul ; un résultat peut être écrasé à la main.</p></div>`;
-  return gen + stepFert(s) + stepG1(s) + stepAll(s) + optiCard(s) + `
+    </div>`;
+  const intro = `<div class="card steps-intro"><h2>Prix des montures et Optimakina</h2>
+    <p class="muted">L'outil estime ce que coûte chaque monture et s'il vaut la peine d'utiliser une Optimakina, en trois étapes qui s'enchaînent. Chaque champ s'enregistre dès qu'il change ; un résultat calculé peut être écrasé (crayon) puis rétabli (flèche).</p>
+    <ol class="steps"><li><b>Monture neuve de génération 1</b><span>prix d'une capture, selon le filet</span></li>
+      <li><b>Rendre une monture féconde</b><span>carburant, temps, niveau atteint et réussite d'un accouplement</span></li>
+      <li><b>Prix par génération et Optimakina</b><span>de la gen 2 à la gen 10, chaque génération à partir de la précédente</span></li></ol></div>`;
+  return gen + intro + stepG1(s) + stepFert(s) + stepGens(s) + `
     <div class="card"><h2>Sauvegarde</h2><div class="row"><button data-act="export">Exporter (JSON)</button><label class="small"><input type="file" id="import" accept="application/json" class="hidden"><span class="link" style="cursor:pointer" data-act="pickImport">Importer…</span></label>
     <span class="spacer"></span><button class="danger small" data-act="reset">Tout effacer</button></div></div>
     <div class="card"><h2>Journal</h2><ul class="plain log">${S.log.slice(0, 40).map(l => `<li>${fmtTime(l.ts)} · ${esc(l.text)}</li>`).join('') || '<li>vide</li>'}</ul></div>`;
@@ -794,13 +785,14 @@ function stepFert(s) {
     ${FUEL_ORDER.map(fu => `<tr><td class="small">${FUEL_SHORT[fu]}</td>${G.map(g => `<td class="${used(g, fu) ? '' : 'off'}">${setInp(`fuelPrices.${g}.${fu}`, s.fuelPrices?.[g]?.[fu] || '', '', 'tiny')}</td>`).join('')}</tr>`).join('')}
     <tr class="tierrow"><td class="small">Jusqu'à</td>${G.map(g => `<td><select data-set="fuelTier.${g}" data-kind="str" title="Carburant le plus fort utilisé pour ${esc(GAUGES[g].label)}">${FUEL_ORDER.map(fu => `<option value="${fu}" ${fu === tier(g) ? 'selected' : ''}>${FUEL_TINY[fu]}</option>`).join('')}</select></td>`).join('')}</tr></table>`;
   const ph = f.phases;
-  return `<div class="card"><div class="title"><h2>1 · Rendre une monture féconde</h2>${infoBtn('i1')}</div>
+  return `<div class="card"><div class="title"><h2>2 · Rendre une monture féconde</h2>${infoBtn('i1')}</div>
     ${infoBox('i1', `<p>Prix d'un <b>Gigantesque</b> (10 000 points) de chaque carburant, pour chaque jauge, et carburant le plus fort utilisé (« Jusqu'à »).</p>
       <ul><li>La jauge est remplie jusqu'au plafond du carburant choisi : Extrait 80 000, Philtre 140 000, Potion 180 000, Élixir 200 000. Au-dessus de 80 000 elle débite plus vite (tiers : 10, 20, 30, 40 points toutes les 10 s).</li>
       <li>On ne paie que les <b>points consommés</b>, au prix de leur tranche : jusqu'à 80 000 au prix de l'Extrait, de 80 000 à 140 000 au prix du Philtre… Le reste attend le groupe suivant (la jauge ne baisse plus quand les montures sont au maximum).</li>
       <li><b>Phase 1</b> : Endurance (ou Amour) jusqu'à 20 000. <b>Phase 2</b> : sérénité déplacée et Maturité 20 000 (moyenne des 6 bandes de départ). <b>Phase 3</b> : la dernière jauge à 20 000.</li>
       <li>L'<b>XP</b> se charge pendant les phases 1 et 3, plus le temps dédié à l'XP, jauge rechargée à son plafond quand elle est vide.</li>
-      <li>Les 10 montures d'un enclos se partagent le carburant : coût par monture = coût de l'enclos ÷ 10.</li></ul>`)}
+      <li>Les 10 montures d'un enclos se partagent le carburant : coût par monture = coût de l'enclos ÷ 10.</li>
+      <li>Le <b>niveau atteint</b> sert de niveau standard (montures fécondes ajoutées) ; la <b>réussite</b> d'un accouplement entre deux montures de ce niveau sert de base à l'étape 3.</li></ul>`)}
     ${table}
     <div class="row small"><label>Temps dédié à l'XP ${setInp('xpExtraH', s.xpExtraH || '', '0', 'tiny')} h</label><span class="muted">en plus des phases 1 et 3, seule l'XP tourne</span></div>
     <div class="phs"><span>Phase 1 <b>${hm(ph[0])}</b></span><span>Phase 2 <b>${hm(ph[1])}</b></span><span>Phase 3 <b>${hm(ph[2])}</b></span>${ph[3] ? `<span>XP seule <b>${hm(ph[3])}</b></span>` : ''}</div>
@@ -808,8 +800,9 @@ function stepFert(s) {
       ${kpiTile('Coût par monture', 'kpi.cost', f.calc.cost, s.kpi?.cost, x => kamas(Math.round(x)))}
       ${kpiTile('Temps minimum', 'kpi.time', f.calc.time, s.kpi?.time, x => fmtDur(x), 'h', x => Math.round(x / 360) / 10)}
       ${kpiTile('Niveau atteint', 'kpi.level', f.calc.level, s.kpi?.level, x => `niv ${x}`, 'int')}
+      ${kpiTile('Réussite sans makina', 'kpi.prob', prob(f.level, f.level), s.kpi?.prob, x => `${(x * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`, 'pct', x => Math.round(x * 1000) / 10)}
     </div>
-    <p class="note">Dont fécondité ${kamas(Math.round(f.fertCost))} et XP ${kamas(Math.round(f.xpCost))} par monture, ${fmtInt(Math.round(f.xp))} XP. Ce niveau sert partout dans l'outil (réussite des accouplements, montures fécondes ajoutées).</p></div>`;
+    <p class="note">Dont fécondité ${kamas(Math.round(f.fertCost))} et XP ${kamas(Math.round(f.xpCost))} par monture, ${fmtInt(Math.round(f.xp))} XP. Réussite : 30 % + 0,15 % × (niveau + niveau), deux parents au niveau atteint.</p></div>`;
 }
 // Étape 2 : prix d'une monture neuve de génération 1
 function stepG1(s) {
@@ -822,29 +815,39 @@ function stepG1(s) {
   const picks = `<div class="netpicks">${Object.entries(SPECIES).map(([k, x]) => { const cur = bestNet(s, k).k;
     return `<div class="netpick"><span class="np-l">${esc(x.label)}</span><span class="fg seg-in">${netsFor(s, k).filter(n => n.ok).map(n => `<button type="button" class="${n.k === cur ? 'on' : ''}" data-act="netPick" data-sp="${k}" data-k="${n.k}" title="${esc(n.label)}">${esc(NET_SHORT[n.k])}<small>${fmtInt(Math.round(n.perMount))}/m</small></button>`).join('')}</span></div>`; }).join('')}</div>`;
   const g1 = TYPES_BY_SP[sp].filter(t => t.gen === 1);
-  return `<div class="card"><div class="title"><h2>2 · Monture neuve de génération 1</h2>${infoBtn('i2')}</div>
+  return `<div class="card"><div class="title"><h2>1 · Monture neuve de génération 1</h2>${infoBtn('i2')}</div>
     ${infoBox('i2', `<p>Prix d'un filet ÷ montures obtenues par filet = prix d'une monture capturée. Les montures par filet sont modifiables (valeurs par défaut : universel 1, multiplicateur 2, renforcé 4, multiplicateur renforcé 8). Les filets au-dessus de ton niveau d'éleveur sont grisés.</p><p>Le prix calculé vaut pour toutes les couleurs de génération 1 ; tu peux l'écraser couleur par couleur (champ vide = valeur calculée).</p>`)}
     ${nets}<div class="sec-h" style="margin-top:8px">Filet utilisé</div>${picks}
     <div class="row" style="margin-top:8px">${spSel}</div>
-    <div class="tiles wide">${g1.map(t => mtile(t.key, `${setInp(`priceOverride.${t.key}`, s.priceOverride?.[t.key] ?? '', Math.round(bn.perMount), 'tiny')}${s.priceOverride?.[t.key] != null ? `<button class="ovr" data-act="unset" data-path="priceOverride.${t.key}" title="Revenir au calcul">↺</button>` : ''}`)).join('')}</div></div>`;
+    <div class="tiles wide">${g1.map(t => mtile(t.key, `${setInp(`priceOverride.${t.key}`, s.priceOverride?.[t.key] ?? '', Math.round(bn.perMount), 'tiny')}${resetBtn(`priceOverride.${t.key}`, s.priceOverride?.[t.key] != null)}`)).join('')}</div></div>`;
 }
-// Étape 3 : coût de toutes les montures neuves, génération par génération
-function stepAll(s) {
-  const sp = ui.optSp || s.species, T = typeValues(sp, s), Lf = fertCalc(s).level;
-  const gens = [...new Set(TYPES_BY_SP[sp].map(t => t.gen))].filter(g => g > 1).sort((a, b) => a - b);
-  const lvRow = `<div class="genlv">${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].sort((a, b) => a - b).map(g => `<label><span>gen ${g}</span>${setInp(`genLevel.${g}`, s.genLevel?.[g] ?? '', Lf, 'tiny', 'int')}</label>`).join('')}</div>`;
-  const row = g => { const ts = TYPES_BY_SP[sp].filter(t => t.gen === g), med = [...ts.map(t => T.N[t.key])].sort((a, b) => a - b)[Math.floor((ts.length - 1) / 2)];
-    return `<details class="opr o3"><summary><span class="op-g">${g}</span><span>${ts.length} types</span><span class="op-n" title="Prix médian d'une monture neuve de cette génération">${kamas(Math.round(med))}</span></summary>
-      <div class="op-d"><div class="tiles wide">${ts.map(t => mtile(t.key, `${T.opti[t.key] ? '<span class="badge acc" title="Optimakina utilisée">makina</span>' : ''}${setInp(`priceOverride.${t.key}`, s.priceOverride?.[t.key] ?? '', Math.round(T.calcN[t.key]), 'tiny')}${s.priceOverride?.[t.key] != null ? `<button class="ovr" data-act="unset" data-path="priceOverride.${t.key}" title="Revenir au calcul">↺</button>` : ''}`)).join('')}</div></div></details>`; };
-  return `<div class="card"><div class="title"><h2>3 · Coût des montures neuves</h2>${infoBtn('i3')}</div>
-    ${infoBox('i3', `<p>Prix d'une monture <b>neuve</b> (pas encore féconde) de chaque type, génération après génération :</p>
-      <ul><li>Coût d'un parent = son prix neuf + le carburant pour le rendre fécond (étape 1). Avec le recyclage, il rend en moyenne un demi-clone : il ne compte que pour la moitié de son prix neuf, plus le carburant.</li>
-      <li>Coût d'un bébé = (coût des deux parents [+ Optimakina]) ÷ réussite. La réussite vient du niveau des parents : 30 % + 0,15 % × (niveau 1 + niveau 2), +20 % avec Optimakina.</li>
-      <li>Un prix écrasé est repris tel quel par les générations suivantes.</li></ul>`)}
+// Étape 3 : prix par génération et Optimakina. Génération après génération : la décision pour la gen g utilise
+// les prix de la gen g-1, puis donne le prix de la gen g, qui sert à la gen g+1.
+function stepGens(s) {
+  const sp = ui.optSp || s.species, T = optiTable(s, sp), base = stdProb(s);
+  const pc = x => `${Math.round(x * 100)} %`;
+  const kk = v => !isFinite(v) ? '—' : v >= 1e5 ? `${Math.round(v / 1000)} k` : fmtInt(Math.round(v));
+  const verdict = r => r.price == null ? '<span class="vd na">prix ?</span>' : r.p0 >= 1 ? '<span class="vd na">inutile</span>'
+    : r.nUse === r.items.length ? '<span class="vd ok">Oui</span>' : r.nUse === 0 ? '<span class="vd no">Non</span>' : `<span class="vd part">${r.nUse}/${r.items.length}</span>`;
+  const stop = 'onclick="event.stopPropagation()"';
+  const row = r => `<details class="opr o5"><summary><span class="op-g">${r.gen}</span>
+      <span class="op-i" ${stop}>${setInp(`genProb.${r.gen}`, r.pOver ? Math.round(s.genProb[r.gen] * 1000) / 10 : '', Math.round(base * 1000) / 10, 'tiny', 'pct')}${resetBtn(`genProb.${r.gen}`, r.pOver)}</span>
+      <span class="op-i" ${stop}>${setInp(`optiPrices.${sp}.${r.gen}`, s.optiPrices?.[sp]?.[r.gen] ?? '', sp === 'muldo' ? OPTI_PRICES_DEFAULT[r.gen] : '', 'tiny')}</span>
+      <span class="op-i" ${stop}>${setInp(`optiMarkup.${r.gen}`, s.optiMarkup?.[r.gen] ?? '', markupFor(s, r.gen), 'tiny')}</span>
+      <span class="op-n${r.nUse ? '' : ' sel'}">${kk(r.costNo)}</span><span class="op-n${r.nUse ? ' sel' : ''}">${kk(r.costYes)}</span>${verdict(r)}</summary>
+    <div class="op-d"><p class="note">Réussite ${pc(r.p0)} sans, ${pc(r.p1)} avec Optimakina. Prix d'une gen ${r.gen} neuve, type par type (le prix retenu sert à la génération suivante) :</p>
+    <div class="tiles wide">${r.items.map(i => mtile(i.k, `${i.use ? '<span class="badge acc" title="Faite avec Optimakina">makina</span>' : ''}${setInp(`priceOverride.${i.k}`, i.over ? s.priceOverride[i.k] : '', Math.round(i.calcN), 'tiny')}${resetBtn(`priceOverride.${i.k}`, i.over)}`)).join('')}</div></div></details>`;
+  return `<div class="card"><div class="title"><h2>3 · Prix par génération et Optimakina · ${esc(SPECIES[sp].plural)}</h2>${infoBtn('i3')}</div>
+    ${infoBox('i3', `<p>Le calcul avance <b>de génération en génération</b> : pour la gen 2, on part des prix de la gen 1 (étape 1) ; on décide s'il faut une Optimakina ; cela donne le prix de la gen 2, qui sert à calculer la gen 3, et ainsi de suite. Il n'y a donc pas de boucle.</p>
+      <ul><li><b>Parents</b> : prix neuf + carburant pour les rendre féconds (étape 2). Avec le recyclage, un parent rend en moyenne un demi-clone : il ne compte que pour la moitié de son prix neuf, plus le carburant.</li>
+      <li><b>Prix sans makina</b> = coût des deux parents ÷ réussite. <b>Prix avec makina</b> = (coût des deux parents + prix de l'Optimakina) ÷ (réussite + 20 points).</li>
+      <li><b>Décision</b> : on met l'Optimakina si son prix est inférieur à ce qu'elle évite : 20 points × coût de refaire la monture en cas d'échec × (1 + pénibilité). Avec une pénibilité, elle peut être retenue même si elle coûte un peu plus en kamas : c'est le prix du temps perdu à refaire.</li>
+      <li><b>Réussite</b> : par défaut celle de l'étape 2 (${pc(base)}), modifiable génération par génération.</li>
+      <li>Le prix retenu (en gras) devient le prix neuf de la génération ; un prix écrasé à la main est repris tel quel par les générations suivantes.</li></ul>`)}
     <div class="row"><label class="chk"><input type="checkbox" data-set="recycle" data-kind="bool" ${s.recycle !== false ? 'checked' : ''}> Les montures sont toujours recyclées</label></div>
-    <div class="sec-h">Niveau des montures par génération <span class="sec-s">vide = étape 1 (niv ${Lf})</span></div>${lvRow}
-    <div class="sec-h" style="margin-top:8px">Prix neuf · ${esc(SPECIES[sp].plural)} <span class="sec-s">clique une génération</span></div>
-    ${gens.map(row).join('')}</div>`;
+    <div class="op-h5"><span></span><span>Gen</span><span>Réussite %</span><span>Prix makina</span><span>Pénib. %</span><span>Prix sans</span><span>Prix avec</span><span>Makina</span></div>
+    ${T.rows.map(row).join('')}
+    <p class="note">Prix : médiane des types de la génération, en kamas pour une monture neuve. Clique une ligne pour le détail par type.</p></div>`;
 }
 // ---- Rendu général -------------------------------------------------------------------------
 const VIEWS = { scan: viewScan, taches: viewTaches, enclos: viewEnclos, lignees: viewLignees, capture: viewCapture, fecondation: viewFecondation, recyclage: viewRecyclage, collection: viewCollection, settings: viewSettings };
@@ -1024,7 +1027,7 @@ function onChange(ev) {
   if (ds.set) {
     const el = ev.target, raw = el.value;
     const value = ds.kind === 'bool' ? el.checked : ds.kind === 'str' ? raw : raw === '' ? null
-      : ds.kind === 'int' ? Math.round(+raw) : ds.kind === 'h' ? +raw * 3600 : +raw;
+      : ds.kind === 'int' ? Math.round(+raw) : ds.kind === 'h' ? +raw * 3600 : ds.kind === 'pct' ? +raw / 100 : +raw;
     run('setPath', { path: ds.set, value });
     if (ds.set.startsWith('kpi.')) ui.open = null;
     return;

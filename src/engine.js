@@ -159,6 +159,10 @@ export function stdLot(settings) { const f = fertCalc(settings); return { xp: f.
 export function lotCost(settings) { const f = fertCalc(settings); return { total: f.cost * 10, perMount: f.cost }; }
 // Niveau des montures d'une génération (étape 3), par défaut le niveau de l'étape 1
 export const genLevel = (settings, g) => settings.genLevel?.[g] ?? fertCalc(settings).level;
+// Réussite (sans Optimakina) d'un accouplement standard : deux parents au niveau de l'étape « rendre féconde »,
+// ou la valeur écrasée ; puis, génération par génération, la réussite pour obtenir une monture de cette génération
+export const stdProb = settings => settings.kpi?.prob ?? prob(fertCalc(settings).level, fertCalc(settings).level);
+export const genProb = (settings, g) => settings.genProb?.[g] ?? stdProb(settings);
 
 // ---- Plan d'un lot (3 étapes) --------------------------------------------------------------
 export function lotSteps(bandId) {
@@ -424,8 +428,8 @@ export function optiPrice(settings, sp, gen) {
 // Règle de Charles : l'Optimakina vaut le coup si son prix est inférieur au gain de probabilité
 // multiplié par le coût de refaire une monture du type visé en cas d'échec.
 // Refaire une monture du type visé = refaire les deux parents (perdus) et retenter : (Va + Vb) / p0 + carburant.
-export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup = 0 }) {
-  const p0 = prob(L1, L2, false), p1 = prob(L1, L2, true);
+export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup = 0, p0: p0in }) {
+  const p0 = p0in ?? prob(L1, L2, false), p1 = Math.min(1, p0 + OPTI_BONUS);
   const dp = p1 - p0;
   const redo = parentsValue / p0 + fert;
   const saving = dp * redo * (1 + Math.max(0, markup) / 100);   // un échec coûte aussi du temps et de la peine
@@ -445,7 +449,7 @@ export function typeValues(sp, settings) {
     else {
       let best = Infinity, bestOpti = false;
       for (const [a, b] of t.recipes) {
-        const c = optiChoice({ gen: t.gen, L1: genLevel(settings, TYPES[a].gen), L2: genLevel(settings, TYPES[b].gen), parentsValue: use(a) + use(b), price: optiPrice(settings, sp, t.gen), fert, markup: markupFor(settings, t.gen) });
+        const c = optiChoice({ gen: t.gen, p0: genProb(settings, t.gen), parentsValue: use(a) + use(b), price: optiPrice(settings, sp, t.gen), fert, markup: markupFor(settings, t.gen) });
         const v = c.use ? c.costYes : c.costNo;
         if (v < best) { best = v; bestOpti = c.use; }
       }
@@ -463,7 +467,7 @@ export function typeValues(sp, settings) {
 // Coût d'utiliser un parent : sa valeur, ou avec recyclage la moitié (plus le carburant du clone rendu)
 export const parentUse = (settings, V, x, fert) => settings.recycle === false ? V[x] : 0.5 * V[x] + 0.5 * fert;
 export function optiTable(settings, sp) {
-  const { V, L } = typeValues(sp, settings), fert = lotCost(settings).perMount;
+  const T = typeValues(sp, settings), { V, L } = T, fert = lotCost(settings).perMount;
   const use = x => parentUse(settings, V, x, fert);
   const med = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; };
   const rows = [];
@@ -474,13 +478,14 @@ export function optiTable(settings, sp) {
     const items = ts.map(t => {
       let best = null;
       for (const [a, b] of t.recipes) {
-        const c = optiChoice({ gen: g, L1: genLevel(settings, TYPES[a].gen), L2: genLevel(settings, TYPES[b].gen), parentsValue: use(a) + use(b), price, fert, markup });
+        const c = optiChoice({ gen: g, p0: genProb(settings, g), parentsValue: use(a) + use(b), price, fert, markup });
         const cost = c.use ? c.costYes : c.costNo;
         if (!best || cost < best.cost) best = { ...c, cost, recipe: [a, b] };
       }
-      return { k: t.key, ...best };
+      return { k: t.key, ...best, N: T.N[t.key], calcN: T.calcN[t.key], over: settings.priceOverride?.[t.key] != null };
     });
-    rows.push({ gen: g, p0: items[0].p0, p1: items[0].p1, price, markup, items, nUse: items.filter(i => i.use).length, redo: med(items.map(i => i.redo)), saving: med(items.map(i => i.saving)) });
+    rows.push({ gen: g, p0: items[0].p0, p1: items[0].p1, price, markup, items, nUse: items.filter(i => i.use).length, redo: med(items.map(i => i.redo)), saving: med(items.map(i => i.saving)),
+      costNo: med(items.map(i => i.costNo)), costYes: med(items.map(i => i.costYes)), N: med(items.map(i => i.N)), pOver: settings.genProb?.[g] != null });
   }
   return { L, rows, fert };
 }
@@ -494,7 +499,7 @@ export function buildPlan(state) {
   const types = TYPES_BY_SP[sp];
   const inv = inventory(state, sp);
   const { V, opti, L } = typeValues(sp, s);
-  const pStd = k => { const r = (recipeOf[k] || TYPES[k].recipes?.[0]) || []; return prob(genLevel(s, TYPES[r[0]]?.gen ?? 1), genLevel(s, TYPES[r[1]]?.gen ?? 1), opti[k]); };
+  const pStd = k => Math.min(1, genProb(s, TYPES[k].gen) + (opti[k] ? OPTI_BONUS : 0));
   const uncreated = types.filter(t => !created[t.key]);
   const g0 = uncreated.length ? Math.min(...uncreated.map(t => t.gen)) : null;
   const targets = g0 == null ? [] : uncreated.filter(t => t.gen <= g0 + H - 1).sort((a, b) => b.gen - a.gen).map(t => t.key);
