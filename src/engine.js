@@ -399,7 +399,7 @@ export function typeValues(sp, settings) {
   const { perMount: fert } = lotCost(settings), g1 = bestNet(settings, sp).perMount;
   // Recyclage : un parent consommé devient stérile ; deux stériles de même génération donnent un clone fertile
   // (l'un des deux, 50/50). En moyenne chaque parent rend un demi-clone, à refaire féconder.
-  const use = x => settings.recycle === false ? V[x] : 0.5 * V[x] + 0.5 * fert;
+  const use = x => parentUse(settings, V, x, fert);
   for (const t of TYPES_BY_SP[sp]) {
     if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
     let best = Infinity, bestOpti = false;
@@ -416,9 +416,11 @@ export function typeValues(sp, settings) {
 // ---- Tableau de décision de l'Optimakina (réglages) -------------------------------------------
 // Pour chaque génération : réussite sans et avec Optimakina (parents au niveau standard), et pour chaque type
 // le gain attendu de l'Optimakina comparé à son prix.
+// Coût d'utiliser un parent : sa valeur, ou avec recyclage la moitié (plus le carburant du clone rendu)
+export const parentUse = (settings, V, x, fert) => settings.recycle === false ? V[x] : 0.5 * V[x] + 0.5 * fert;
 export function optiTable(settings, sp) {
   const { V, L } = typeValues(sp, settings), fert = lotCost(settings).perMount;
-  const use = x => settings.recycle === false ? V[x] : 0.5 * V[x] + 0.5 * fert;
+  const use = x => parentUse(settings, V, x, fert);
   const med = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; };
   const rows = [];
   for (let g = 2; g <= 10; g++) {
@@ -589,8 +591,9 @@ export function pairings(state, plan) {
       byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
       done[c.k] = (done[c.k] || 0) + 1;
       const gen = TYPES[c.k].gen;
-      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: plan.V[pa.type] + plan.V[pb.type], price: optiPrice(s, sp, gen), fert: lotCost(s).perMount, markup: markupFor(s, gen) });
-      out.push({ target: c.k, gen, a: pa, b: pb, ...oc, price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
+      const fert = lotCost(s).perMount;
+      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen) });
+      out.push({ target: c.k, gen, a: pa, b: pb, ...oc, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
       progress = true;
     }
   }

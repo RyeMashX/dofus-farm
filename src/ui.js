@@ -188,11 +188,22 @@ function coupleBlock(cp, i, c) {
   const key = 'mate' + cp.a.id + '-' + cp.b.id;
   const open = ui.open === key;
   const par = m => mtag(m.type, `${sexIcon(m.sex)}<span class="muted small">niv ${m.level}</span>`);
-  return `<div class="couple"><div class="cpl2"><span></span>${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${mtag(cp.target, `<span class="muted small">gen ${cp.gen}</span>`)}</div>
-    <div style="text-align:right"><span class="pct">${pct(cp.use ? cp.p1 : cp.p0)}</span><br><span class="small ${cp.use ? 'sex-M' : 'muted'}">${cp.use ? 'avec Optimakina' : 'sans Optimakina'}</span></div></div>
-    <p class="note">${cp.p0 >= 1 ? 'Déjà 100 % : pas d\'Optimakina.' : cp.price == null ? `Prix de l'${esc(cp.optiName)} inconnu : renseigne-le dans ⚙ pour savoir si elle vaut le coup.` : `${cp.use ? esc(cp.optiName) + ' conseillée' : 'Pas d\'Optimakina'} : ${kamas(cp.price)} ${cp.use ? '<' : '≥'} +${Math.round(cp.dp * 100)} % × ${kamas(cp.redo)} (refaire un ${tname(cp.target)} en cas d'échec) = ${kamas(cp.saving)}.`}</p>
+  const pc = p => `${Math.round(p * 100)} %`;
+  const k = v => kamas(Math.round(v));
+  // décision : prix de l'Optimakina face à ce qu'elle fait gagner (points × coût de refaire × pénibilité)
+  const why = cp.p0 >= 1 ? '<span class="cp-v na">Déjà 100 %</span>'
+    : cp.price == null ? `<span class="cp-v na" title="Renseigne son prix dans ⚙">Prix de la makina inconnu</span>`
+    : `<span class="cp-v ${cp.use ? 'ok' : 'no'}">${cp.use ? 'Optimakina conseillée' : 'Sans Optimakina'}</span>
+       <span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.use ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
+  return `<div class="cp">
+    <div class="cp-line">${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${mtag(cp.target, `<span class="muted small">gen ${cp.gen}</span>`)}</div>
+    <div class="cp-stats">
+      <div class="ps ${cp.use ? '' : 'on'}"><span>Sans makina</span><b>${pc(cp.p0)}</b></div>
+      <div class="ps ${cp.use ? 'on' : ''}"><span>Avec makina</span><b>${pc(cp.p1)}</b></div>
+      <div class="cp-dec">${why}</div>
+    </div>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
-    ${open ? mateForm(cp.a, cp.b, cp.target, cp.use) : ''}`;
+    ${open ? mateForm(cp.a, cp.b, cp.target, cp.use) : ''}</div>`;
 }
 
 function mateForm(a, b, target, opti) {
