@@ -311,3 +311,15 @@ test('recyclage : les besoins en parents et en captures sont divisés par 2, un 
   const on2 = buildPlan(s);
   assert.ok(Math.abs((on.capture[k] || 0) - (on2.capture[k] || 0) - 1) < 1e-6);
 });
+
+test('une jauge ne baisse plus quand toutes les montures sont au maximum', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { gaugeNow } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 3, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 3, ids: [1] }, t0);         // Amour 20 000
+  s = act(s, 'setGauge', { n: 1, g: 'A', value: 30000 }, t0);       // 10 000 de trop
+  assert.equal(gaugeNow(s.enclos[0], 'A', t0 + 20000e3), 10000);
+  assert.equal(gaugeNow(s.enclos[0], 'A', t0 + 40000e3), 10000);    // montures à 20 000 : la jauge ne bouge plus
+});

@@ -178,6 +178,8 @@ function tickN(sim, act, n, goal, t0) {
     let moved = false;
     for (const k of act) {
       const v = sim.g[k]; if (!(v > 0)) continue;
+      // constaté en jeu : une jauge ne baisse plus quand toutes les montures sont au maximum de cette jauge
+      if (k in ZONES && sim.lo[k] >= FERT_MAX && sim.hi[k] >= FERT_MAX) continue;
       const r = XP_TIERS.find(([f]) => v > f)[1], c = Math.min(TICK * r, v);
       sim.g[k] = v - c; moved = true;
       if (k === 'S+' || k === 'S-') { const d = k === 'S+' ? c : -c; for (const e of [sim.lo, sim.hi]) e.s = Math.max(-5000, Math.min(5000, e.s + d)); }
