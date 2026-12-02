@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -708,6 +708,29 @@ function viewCollection() {
     }).join('');
 }
 
+// Réglages : réussite d'un accouplement et décision Optimakina, génération par génération, méthode expliquée
+function optiCard(s) {
+  const sp = ui.optSp || s.species, T = optiTable(s, sp), fert = T.fert;
+  const pc = x => `${(x * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+  const k = v => v >= 1e4 ? `${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} k` : fmtInt(Math.round(v));
+  const verdict = r => r.price == null ? '<span class="vd na">prix ?</span>' : r.p0 >= 1 ? '<span class="vd na">inutile</span>'
+    : r.nUse === r.items.length ? '<span class="vd ok">Oui</span>' : r.nUse === 0 ? '<span class="vd no">Non</span>' : `<span class="vd part">${r.nUse}/${r.items.length}</span>`;
+  const row = r => `<details class="opr"><summary><span class="op-g">${r.gen}</span><span class="op-p">${Math.round(r.p0 * 100)} % <span class="muted">→</span> ${Math.round(r.p1 * 100)} %</span><span class="op-n">${r.price == null ? '—' : k(r.price)}</span><span class="op-n">${k(r.saving)}</span>${verdict(r)}</summary>
+    <div class="op-d"><p class="note">Refaire une gen ${r.gen} coûte environ ${kamas(Math.round(r.redo))} (médiane). Gain de l'Optimakina : ${pc(r.p1 - r.p0)} × ce coût × (1 + ${r.markup} % de pénibilité).</p>
+    <div class="tiles wide">${r.items.map(i => mtile(i.k, `<span class="small muted">${k(i.saving)}</span>${r.price == null ? '' : i.use ? '<b class="ok">✓</b>' : '<b class="muted">✗</b>'}`)).join('')}</div></div></details>`;
+  return `<div class="card"><h2>Optimakina et réussite</h2>
+    <div class="row small"><span class="fg seg-in">${Object.entries(SPECIES).map(([x, d]) => `<button type="button" class="${x === sp ? 'on' : ''}" data-act="optSp" data-sp="${x}">${esc(d.plural)}</button>`).join('')}</span></div>
+    <ol class="method">
+      <li><b>Niveau des parents</b> : une monture sort d'enclos au niveau <b>${T.L}</b> environ (carburant ${esc(FUELS[s.xpFuel]?.label || s.xpFuel)}, jauge XP vidée aux étapes 1 et 3).</li>
+      <li><b>Réussite</b> d'un accouplement : 30 % + 0,15 % × (niveau 1 + niveau 2), soit ${pc(T.rows[0]?.p0 ?? 0)} ici. L'Optimakina ajoute 20 points, plafond 100 %.</li>
+      <li><b>Coût de refaire</b> une monture de la génération visée : ses deux parents${s.recycle !== false ? ' (à moitié, puisqu\'ils seront recyclés)' : ''}, divisés par la réussite, plus le carburant pour la rendre féconde (${kamas(Math.round(fert))}). Une gen 1 vaut le prix du filet par monture.</li>
+      <li><b>Gain de l'Optimakina</b> : points de réussite gagnés × coût de refaire × (1 + pénibilité de la génération).</li>
+      <li><b>Décision</b> : on la met si son prix est inférieur à ce gain.</li>
+    </ol>
+    <div class="op-h"><span></span><span>Gen</span><span>Réussite</span><span>Prix</span><span>Gain</span><span>Makina</span></div>
+    ${T.rows.map(row).join('')}
+    <p class="note">Gain : médiane des types de la génération. Clique sur une ligne pour le détail par type. Les niveaux réels des parents (onglet Fécondation) changent la réussite couple par couple.</p></div>`;
+}
 const NET_SHORT = { universel: 'Universel', multi: 'Multi', renf: 'Renforcé', multiRenf: 'Multi renf.' };
 // ---- Réglages -----------------------------------------------------------------------------------
 function viewSettings() {
@@ -738,6 +761,7 @@ function viewSettings() {
     <table class="grid opti"><tr><th>Gen</th>${Object.entries(SPECIES).map(([k, x]) => `<th>${esc(x.label)}</th>`).join('')}<th title="Pénibilité de refaire une monture de cette génération">Pénib.</th></tr>${[2, 3, 4, 5, 6, 7, 8, 9, 10].map(g => `<tr><td title="Craft au niveau d'éleveur ${OPTI_CRAFT_LEVEL[g]}">${g}</td>${Object.keys(SPECIES).map(k => `<td><input class="num" type="number" min="0" data-opti="${g}" data-sp="${k}" value="${s.optiPrices?.[k]?.[g] ?? ''}"></td>`).join('')}<td class="nowrap"><input class="num tiny" type="number" min="0" max="1000" step="10" data-markup="${g}" value="${markupFor(s, g)}">%</td></tr>`).join('')}</table>
     <p class="note">Optimakina : utilisée si son prix est inférieur au gain de probabilité × le coût de refaire une monture de la génération visée, majoré de sa pénibilité (temps passé à la remonter).</p>
     <div class="row"><button class="primary" data-act="saveSettings">Enregistrer</button></div></div>
+    ${optiCard(s)}
     <div class="card"><h2>Sauvegarde</h2><div class="row"><button data-act="export">Exporter (JSON)</button><label class="small"><input type="file" id="import" accept="application/json" class="hidden"><span class="link" style="cursor:pointer" data-act="pickImport">Importer…</span></label>
     <span class="spacer"></span><button class="danger small" data-act="reset">Tout effacer</button></div></div>
     <div class="card"><h2>Journal</h2><ul class="plain log">${S.log.slice(0, 40).map(l => `<li>${fmtTime(l.ts)} · ${esc(l.text)}</li>`).join('') || '<li>vide</li>'}</ul></div>`;
@@ -882,6 +906,7 @@ function onClick(ev) {
       save(S); render(); $('#capmsg').textContent = `${total} captures enregistrées.`; done(`${total} captures enregistrées`);
       break;
     }
+    case 'optSp': ui.optSp = t.dataset.sp; render(); break;
     case 'netPick': run('settings', { net: { ...(typeof S.settings.net === 'object' ? S.settings.net : {}), [t.dataset.sp]: t.dataset.k } }); break;
     case 'segPick': { (ui.newM ||= {})[t.dataset.seg] = t.dataset.v; ui.newM.type = $('#amt')?.value; render(); break; }
     case 'addMount': {

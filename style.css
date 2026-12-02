@@ -445,3 +445,20 @@ table.nets tr.dim { opacity: .45; }
 .netpick .seg-in small { font-size: 9.5px; font-weight: 500; opacity: .8; }
 table.opti td, table.opti th { padding: 3px 2px; } table.opti input.num { width: 64px; } table.opti input.num.tiny { width: 44px; }
 .fi-sz { font-size: 10px; color: var(--muted); margin: 0 2px; }
+
+/* Optimakina et réussite */
+ol.method { margin: 8px 0 10px; padding-left: 18px; font-size: 12px; line-height: 1.45; color: var(--text); }
+ol.method li { margin: 3px 0; }
+.op-h, .opr > summary { display: grid; grid-template-columns: 10px 22px 1fr 52px 52px 62px; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; }
+.op-h { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 0 8px 4px; }
+.op-h span:nth-child(n+4), .opr .op-n { text-align: right; }
+.opr { border: 1px solid var(--line); border-radius: 8px; margin: 4px 0; background: var(--card2); }
+.opr > summary { padding: 6px 8px; cursor: pointer; list-style: none; font-size: 12.5px; }
+.opr > summary::-webkit-details-marker { display: none; }
+.opr > summary::marker { content: ''; }
+.opr[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.op-g { font-weight: 800; color: var(--accent); }
+.op-d { padding: 0 8px 8px; }
+.vd { justify-self: end; font-size: 11px; font-weight: 700; border-radius: 5px; padding: 2px 7px; }
+.vd.ok { background: #1d3a26; color: var(--sc); } .vd.no { background: #2a2d35; color: var(--muted); }
+.vd.part { background: #3a3020; color: var(--accent); } .vd.na { background: transparent; color: var(--muted); font-weight: 500; }

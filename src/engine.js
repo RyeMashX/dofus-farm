@@ -411,6 +411,32 @@ export function typeValues(sp, settings) {
   return { V, opti, L };
 }
 
+// ---- Tableau de décision de l'Optimakina (réglages) -------------------------------------------
+// Pour chaque génération : réussite sans et avec Optimakina (parents au niveau standard), et pour chaque type
+// le gain attendu de l'Optimakina comparé à son prix.
+export function optiTable(settings, sp) {
+  const { V, L } = typeValues(sp, settings), fert = lotCost(settings).perMount;
+  const use = x => settings.recycle === false ? V[x] : 0.5 * V[x] + 0.5 * fert;
+  const med = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; };
+  const rows = [];
+  for (let g = 2; g <= 10; g++) {
+    const ts = TYPES_BY_SP[sp].filter(t => t.gen === g);
+    if (!ts.length) continue;
+    const price = optiPrice(settings, sp, g), markup = markupFor(settings, g);
+    const items = ts.map(t => {
+      let best = null;
+      for (const [a, b] of t.recipes) {
+        const c = optiChoice({ gen: g, L1: L, L2: L, parentsValue: use(a) + use(b), price, fert, markup });
+        const cost = c.use ? c.costYes : c.costNo;
+        if (!best || cost < best.cost) best = { ...c, cost, recipe: [a, b] };
+      }
+      return { k: t.key, ...best };
+    });
+    rows.push({ gen: g, p0: items[0].p0, p1: items[0].p1, price, markup, items, nUse: items.filter(i => i.use).length, redo: med(items.map(i => i.redo)), saving: med(items.map(i => i.saving)) });
+  }
+  return { L, rows, fert };
+}
+
 // ---- Plan global : cibles, besoins, captures --------------------------------------------
 // Part des cibles (types pas encore créés dans l'horizon), remonte les recettes jusqu'à l'inventaire,
 // et en déduit ce qu'il faut faire naître, rendre fécond ou capturer.
