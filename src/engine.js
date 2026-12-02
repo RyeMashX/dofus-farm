@@ -94,32 +94,71 @@ export function levelFromXp(xp) {
 // ---- Probabilité de la génération cible ----------------------------------------------------
 export const prob = (L1, L2, opti) => Math.min(1, 0.30 + 0.0015 * ((L1 || 1) + (L2 || 1)) + (opti ? OPTI_BONUS : 0));
 
-// Niveau atteint par un lot standard : jauge XP remplie au plafond du carburant puis vidée aux étapes 1 et 3
-export function stdLot(settings) {
-  const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
-  const xp = 2 * cap;                              // XP des étapes 1 et 3, jauge vidée à chaque fois
-  return { xp, level: levelFromXp(xp) };
-}
-
-// ---- Coût d'un lot standard à partir des prix (Gigantesques, 10 000 points) --------------------
-// Fécondité : 60 000 points + décalage moyen (4 000) + marge moyenne de la Bleue (2 000), en Extraits.
-// XP : deux recharges complètes de la jauge (vidée à chaque étape d'XP), réparties par carburant selon le tier.
-export function lotCost(settings) {
-  const pr = settings.prices || {};
-  const per = f => (pr[f] ?? 0) / 10000;
-  const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
-  const pts = { extrait: 66000, philtre: 0, potion: 0, elixir: 0 };
-  const bands = [['elixir', 180000], ['potion', 140000], ['philtre', 80000], ['extrait', 0]];
-  let lvl = cap, t = Infinity;
-  while (lvl > 0) {
-    const [floor, r] = XP_TIERS.find(([f]) => lvl > f);
-    const dt = Math.min(t, (lvl - floor) / r), used = dt * r;
-    pts[bands.find(([, f]) => floor === f)[0]] += 2 * used;
-    lvl -= used; t -= dt;
+// ---- Étape 1 des réglages : rendre une monture féconde ----------------------------------------
+// Chaque jauge est remplie jusqu'au plafond du carburant choisi (Extrait 80 000, Philtre 140 000…) et l'on ne
+// compte que les points consommés, au prix de leur tranche (0-80 000 : Extrait, 80-140 000 : Philtre…).
+// Plus haut = plus rapide (tier) et plus cher ; le reste attend le groupe suivant.
+export const FERT_KEYS = ['E', 'M', 'A', 'S+', 'S-', 'XP'];
+const BAND_FUEL = [['elixir', 180000], ['potion', 140000], ['philtre', 80000], ['extrait', 0]];
+const ptPrice = (settings, g, fuel) => (settings.fuelPrices?.[g]?.[fuel] ?? 0) / 10000;
+// Consommer `pts` points d'une jauge qui part de `cap` : durée (s) et points par tranche
+function drainFrom(cap, pts) {
+  let lvl = cap, need = pts, t = 0; const by = { extrait: 0, philtre: 0, potion: 0, elixir: 0 };
+  while (need > 1e-9 && lvl > 0) {
+    const [floor, r] = XP_TIERS.find(([f]) => lvl > f), used = Math.min(need, lvl - floor);
+    by[BAND_FUEL.find(([, f]) => f === floor)[0]] += used; t += used / r; lvl -= used; need -= used;
   }
-  const total = Object.entries(pts).reduce((s, [f, p]) => s + p * per(f), 0);
-  return { pts, total, perMount: total / 10 };
+  return { t, by };
 }
+// Consommation pendant une durée T, jauge rechargée à son plafond chaque fois qu'elle est vide
+function drainFor(cap, T) {
+  const full = drainFrom(cap, cap), by = { extrait: 0, philtre: 0, potion: 0, elixir: 0 };
+  let left = T, pts = 0;
+  while (left > 1e-9 && full.t > 0) {
+    if (left >= full.t) { for (const k in by) by[k] += full.by[k]; pts += cap; left -= full.t; continue; }
+    let lvl = cap;
+    while (left > 1e-9 && lvl > 0) {
+      const [floor, r] = XP_TIERS.find(([f]) => lvl > f), used = Math.min(lvl - floor, left * r);
+      by[BAND_FUEL.find(([, f]) => f === floor)[0]] += used; pts += used; lvl -= used; left -= used / r;
+    }
+    break;
+  }
+  return { pts, by };
+}
+const costOf = (settings, g, by) => Object.entries(by).reduce((t, [f, p]) => t + p * ptPrice(settings, g, f), 0);
+const tierOf = (settings, g) => settings.fuelTier?.[g] ?? (g === 'XP' ? settings.xpFuel : null) ?? 'extrait';
+// Les 6 bandes de départ, en moyenne : déplacement de sérénité et marge avant d'entrer en Maturité
+const AVG_BANDS = [[5000, 3000], [4000, 2000], [2000, 0], [2000, 0], [4000, 1999], [5001, 3000]];
+export function fertCalc(settings) {
+  const cap = g => FUELS[tierOf(settings, g)]?.cap ?? FUELS.extrait.cap;
+  const fe = g => drainFrom(cap(g), FERT_MAX);
+  const E = fe('E'), A = fe('A');
+  // phase 2, moyenne des 6 bandes : la sérénité avance, la Maturité se remplit une fois dans sa plage
+  let t2 = 0, c2 = 0;
+  for (const [shift, margin] of AVG_BANDS) {
+    const k = 'S+', S = drainFrom(cap(k), shift), wait = drainFrom(cap(k), margin).t;
+    const Mw = drainFor(cap('M'), wait), M = drainFrom(Math.max(0, cap('M') - Mw.pts), FERT_MAX);
+    t2 += Math.max(S.t, wait + M.t) / 6;
+    c2 += (costOf(settings, k, S.by) + costOf(settings, 'M', Mw.by) + costOf(settings, 'M', M.by)) / 6;
+  }
+  const extra = Math.max(0, +(settings.xpExtraH || 0)) * 3600;
+  const t1 = E.t, t3 = A.t;
+  const X1 = drainFor(cap('XP'), t1), X3 = drainFor(cap('XP'), t3 + extra);
+  const xp = X1.pts + X3.pts;
+  const fertCost = costOf(settings, 'E', E.by) + costOf(settings, 'A', A.by) + c2;
+  const xpCost = costOf(settings, 'XP', X1.by) + costOf(settings, 'XP', X3.by);
+  const ov = settings.kpi || {};
+  const calc = { cost: (fertCost + xpCost) / 10, time: t1 + t2 + t3 + extra, level: levelFromXp(xp) };
+  return {
+    phases: [t1, t2, t3, extra], xp, fertCost: fertCost / 10, xpCost: xpCost / 10, calc,
+    cost: ov.cost ?? calc.cost, time: ov.time ?? calc.time, level: ov.level ?? calc.level,
+  };
+}
+// Compatibilité : niveau standard et coût par monture, tirés de l'étape 1
+export function stdLot(settings) { const f = fertCalc(settings); return { xp: f.xp, level: f.level }; }
+export function lotCost(settings) { const f = fertCalc(settings); return { total: f.cost * 10, perMount: f.cost }; }
+// Niveau des montures d'une génération (étape 3), par défaut le niveau de l'étape 1
+export const genLevel = (settings, g) => settings.genLevel?.[g] ?? fertCalc(settings).level;
 
 // ---- Plan d'un lot (3 étapes) --------------------------------------------------------------
 export function lotSteps(bandId) {
@@ -361,7 +400,7 @@ export function netPrice(settings, k, sp) {
 // Filets utilisables au niveau d'éleveur, et le moins cher par monture capturée
 export function netsFor(settings, sp) {
   const L = settings.breederLevel ?? 100;
-  return NETS.map(n => { const price = netPrice(settings, n.k, sp); return { ...n, price, perMount: price / n.mounts, ok: L >= n.level && price > 0 }; });
+  return NETS.map(n => { const price = netPrice(settings, n.k, sp), mounts = settings.netMounts?.[n.k] || n.mounts; return { ...n, mounts, price, perMount: price / mounts, ok: L >= n.level && price > 0 }; });
 }
 // Filet utilisé : celui choisi dans les réglages s'il est disponible, sinon le moins cher par monture
 export function bestNet(settings, sp) {
@@ -395,22 +434,27 @@ export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup 
 }
 // Valeur « en kamas » d'une monture féconde : capture ou parents, carburant, échecs et Optimakina éventuelle
 export function typeValues(sp, settings) {
-  const L = stdLot(settings).level, V = {}, opti = {};
-  const { perMount: fert } = lotCost(settings), g1 = bestNet(settings, sp).perMount;
+  // N : prix d'une monture neuve (pas encore féconde) ; V = N + carburant pour la rendre féconde
+  const L = genLevel(settings, 1), N = {}, V = {}, opti = {}, calcN = {};
+  const { perMount: fert } = lotCost(settings), g1 = bestNet(settings, sp).perMount, over = settings.priceOverride || {};
   // Recyclage : un parent consommé devient stérile ; deux stériles de même génération donnent un clone fertile
   // (l'un des deux, 50/50). En moyenne chaque parent rend un demi-clone, à refaire féconder.
   const use = x => parentUse(settings, V, x, fert);
   for (const t of TYPES_BY_SP[sp]) {
-    if (t.gen === 1) { V[t.key] = g1 + fert; continue; }
-    let best = Infinity, bestOpti = false;
-    for (const [a, b] of t.recipes) {
-      const c = optiChoice({ gen: t.gen, L1: L, L2: L, parentsValue: use(a) + use(b), price: optiPrice(settings, sp, t.gen), fert, markup: markupFor(settings, t.gen) });
-      const v = c.use ? c.costYes : c.costNo;
-      if (v < best) { best = v; bestOpti = c.use; }
+    if (t.gen === 1) calcN[t.key] = g1;
+    else {
+      let best = Infinity, bestOpti = false;
+      for (const [a, b] of t.recipes) {
+        const c = optiChoice({ gen: t.gen, L1: genLevel(settings, TYPES[a].gen), L2: genLevel(settings, TYPES[b].gen), parentsValue: use(a) + use(b), price: optiPrice(settings, sp, t.gen), fert, markup: markupFor(settings, t.gen) });
+        const v = c.use ? c.costYes : c.costNo;
+        if (v < best) { best = v; bestOpti = c.use; }
+      }
+      calcN[t.key] = best; opti[t.key] = bestOpti;
     }
-    V[t.key] = best + fert; opti[t.key] = bestOpti;
+    N[t.key] = over[t.key] ?? calcN[t.key];
+    V[t.key] = N[t.key] + fert;
   }
-  return { V, opti, L };
+  return { N, V, calcN, opti, L, fert };
 }
 
 // ---- Tableau de décision de l'Optimakina (réglages) -------------------------------------------
@@ -430,7 +474,7 @@ export function optiTable(settings, sp) {
     const items = ts.map(t => {
       let best = null;
       for (const [a, b] of t.recipes) {
-        const c = optiChoice({ gen: g, L1: L, L2: L, parentsValue: use(a) + use(b), price, fert, markup });
+        const c = optiChoice({ gen: g, L1: genLevel(settings, TYPES[a].gen), L2: genLevel(settings, TYPES[b].gen), parentsValue: use(a) + use(b), price, fert, markup });
         const cost = c.use ? c.costYes : c.costNo;
         if (!best || cost < best.cost) best = { ...c, cost, recipe: [a, b] };
       }
@@ -450,7 +494,7 @@ export function buildPlan(state) {
   const types = TYPES_BY_SP[sp];
   const inv = inventory(state, sp);
   const { V, opti, L } = typeValues(sp, s);
-  const pStd = k => prob(L, L, opti[k]);
+  const pStd = k => { const r = (recipeOf[k] || TYPES[k].recipes?.[0]) || []; return prob(genLevel(s, TYPES[r[0]]?.gen ?? 1), genLevel(s, TYPES[r[1]]?.gen ?? 1), opti[k]); };
   const uncreated = types.filter(t => !created[t.key]);
   const g0 = uncreated.length ? Math.min(...uncreated.map(t => t.gen)) : null;
   const targets = g0 == null ? [] : uncreated.filter(t => t.gen <= g0 + H - 1).sort((a, b) => b.gen - a.gen).map(t => t.key);

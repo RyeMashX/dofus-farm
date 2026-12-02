@@ -11,6 +11,7 @@ export function newState() {
     nextId: 1,
     settings: {
       species: 'muldo', breederLevel: 100, enclosCount: 3, horizon: 3, xpFuel: 'philtre', optiMarkup: {}, net: {}, recycle: true,
+      fuelPrices: {}, fuelTier: { E: 'extrait', M: 'extrait', A: 'extrait', 'S+': 'extrait', 'S-': 'extrait' }, xpExtraH: 0, kpi: {}, netMounts: {}, genLevel: {}, priceOverride: {},
       prices: { nets: JSON.parse(JSON.stringify(NET_PRICES_DEFAULT)), extrait: 0, philtre: 0, potion: 0, elixir: 0 },
       optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: {}, volkorne: {} },
     },
@@ -233,6 +234,15 @@ export function act(state, type, p = {}, now = Date.now()) {
       break;
     }
     case 'extract': { s.mounts = s.mounts.filter(m => m.id !== p.id); s.stats.extractions++; break; }
+    case 'setPath': {
+      const keys = p.path.split('.'), last = keys.pop();
+      let o = s.settings;
+      for (const k of keys) o = (o[k] ??= {});
+      if (p.value == null || p.value === '') delete o[last]; else o[last] = p.value;
+      if (p.path === 'fuelTier.XP') s.settings.xpFuel = p.value;
+      if (p.path === 'breederLevel') s.settings.enclosCount = enclosFromLevel(p.value);
+      break;
+    }
     case 'settings': Object.assign(s.settings, p); if (p.breederLevel != null) s.settings.enclosCount = enclosFromLevel(p.breederLevel); break;
     case 'optiPrice': ((s.settings.optiPrices[p.sp] ||= {})[p.gen] = p.price); break;
     case 'setCreated': if (p.value) s.created[p.type] ||= now; else delete s.created[p.type]; break;
@@ -268,6 +278,15 @@ export function migrate(s) {
   if (typeof settings.net !== 'object' || settings.net === null) settings.net = {};
   if (typeof settings.optiMarkup !== 'object' || settings.optiMarkup === null) settings.optiMarkup = {};
   if (settings.recycle == null) settings.recycle = true;
+  // prix des carburants par jauge (reprend les anciens prix uniques), carburant max par jauge
+  if (!settings.fuelPrices || !Object.keys(settings.fuelPrices).length) {
+    const pr = settings.prices || {};
+    settings.fuelPrices = Object.fromEntries(['E', 'M', 'A', 'S+', 'S-', 'XP'].map(g => [g, { extrait: pr.extrait || 0, philtre: pr.philtre || 0, potion: pr.potion || 0, elixir: pr.elixir || 0 }]));
+  }
+  settings.fuelTier = { E: 'extrait', M: 'extrait', A: 'extrait', 'S+': 'extrait', 'S-': 'extrait', XP: settings.xpFuel || 'philtre', ...(settings.fuelTier || {}) };
+  settings.xpFuel = settings.fuelTier.XP;
+  for (const k of ['kpi', 'netMounts', 'genLevel', 'priceOverride']) if (typeof settings[k] !== 'object' || settings[k] === null) settings[k] = {};
+  if (settings.xpExtraH == null) settings.xpExtraH = 0;
   // les Optimakina dragodinde et volkorne n'ont pas les prix des muldos : on retire la copie par défaut
   const same = o => o && Object.keys(OPTI_PRICES_DEFAULT).every(g => o[g] === OPTI_PRICES_DEFAULT[g]);
   settings.optiPrices = { muldo: {}, dragodinde: {}, volkorne: {}, ...(settings.optiPrices || {}) };

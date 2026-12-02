@@ -27,7 +27,7 @@ test('niveaux : points connus', () => {
   assert.equal(levelFromXp(172668), 100);
   assert.equal(levelFromXp(867582), 200);
   assert.equal(levelFromXp(xpForLevel(150)), 150);
-  assert.ok(stdLot({ xpFuel: 'potion' }).level >= 100);
+  assert.ok(stdLot({ xpFuel: 'potion' }).level > stdLot({ xpFuel: 'extrait' }).level);
 });
 
 test('probabilité : 30 % + 0,15 %/niveau + 20 % Optimakina, plafonnée', () => {
@@ -104,12 +104,19 @@ test('courbe d\'XP : valeurs exactes aux niveaux 100 et 200, forme du graphique 
   assert.ok(Math.abs(xpPerLevel(199) - 10000) < 300);
 });
 
-test('coût d\'un lot à partir des prix', () => {
-  const c = lotCost({ xpFuel: 'philtre', prices: { extrait: 1000, philtre: 3000 } });
-  assert.equal(c.pts.philtre, 120000);
-  // jauge vidée à chaque étape d'XP : 2 × (60 000 en Philtres + 80 000 en Extraits)
-  assert.ok(Math.abs(c.pts.extrait - (66000 + 160000)) < 10);
-  assert.ok(Math.abs(c.total - (22600 + 36000)) < 5);
+test('rendre féconde : phases, XP accumulée pendant les phases 1 et 3, coût des points consommés par tranche', async () => {
+  const { fertCalc } = await import('../src/engine.js');
+  const P = { extrait: 2500, philtre: 10000, potion: 20000, elixir: 40000 };
+  const s = { fuelPrices: Object.fromEntries(['E', 'M', 'A', 'S+', 'S-', 'XP'].map(g => [g, { ...P }])), fuelTier: { XP: 'extrait' } };
+  let f = fertCalc(s);
+  assert.equal(f.phases[0], 20000);                 // Endurance 20 000 points à 1 point/s
+  assert.equal(f.xp, 40000);                        // XP : 2 × 20 000 s à 1 point/s
+  assert.equal(f.xpCost, 40000 * 0.25 / 10);        // 1 000 par monture
+  // Amour jusqu'aux Philtres : la jauge part de 140 000, 20 000 points en tier 2 (deux fois plus vite, prix Philtre)
+  f = fertCalc({ ...s, fuelTier: { XP: 'extrait', A: 'philtre' } });
+  assert.equal(f.phases[2], 10000);
+  // valeurs écrasées
+  assert.equal(fertCalc({ ...s, kpi: { level: 150 } }).level, 150);
 });
 
 test('recharge de la jauge XP en cours d\'étape : XP encaissée, consommation repartie de maintenant', async () => {
