@@ -728,8 +728,8 @@ function viewSettings() {
       ? `<td colspan="3"><input class="num" type="number" min="0" data-net="${n.k}" value="${s.prices?.nets?.[n.k] || ''}"></td>`
       : Object.keys(SPECIES).map(k => `<td><input class="num" type="number" min="0" data-net="${n.k}" data-sp="${k}" value="${s.prices?.nets?.[n.k]?.[k] || ''}"></td>`).join('')}</tr>`).join('')}</table>
     <div class="sec-h" style="margin-top:8px">Filet utilisé</div>
-    ${Object.entries(SPECIES).map(([k, x]) => { const cur = bestNet(s, k).k;
-      return `<div class="netpick"><span class="np-l">${esc(x.label)}</span><span class="fg seg-in">${netsFor(s, k).filter(n => n.ok).map(n => `<button type="button" class="${n.k === cur ? 'on' : ''}" data-act="netPick" data-sp="${k}" data-k="${n.k}" title="${esc(n.label)}">${esc(NET_SHORT[n.k])}<small>${fmtInt(Math.round(n.perMount))}/m</small></button>`).join('')}</span></div>`; }).join('')}
+    <div class="netpicks">${Object.entries(SPECIES).map(([k, x]) => { const cur = bestNet(s, k).k;
+      return `<div class="netpick"><span class="np-l">${esc(x.label)}</span><span class="fg seg-in">${netsFor(s, k).filter(n => n.ok).map(n => `<button type="button" class="${n.k === cur ? 'on' : ''}" data-act="netPick" data-sp="${k}" data-k="${n.k}" title="${esc(n.label)}">${esc(NET_SHORT[n.k])}<small>${fmtInt(Math.round(n.perMount))}/m</small></button>`).join('')}</span></div>`; }).join('')}</div>
     <table class="grid"><tr><th>Carburant</th><th>Prix</th></tr>
     ${[['extrait', 'Extrait Gigantesque'], ['philtre', 'Philtre Gigantesque'], ['potion', 'Potion Gigantesque'], ['elixir', 'Élixir Gigantesque']]
       .map(([k, l]) => `<tr><td>${l}</td><td><input class="num" type="number" min="0" data-price="${k}" value="${s.prices?.[k] || ''}"></td></tr>`).join('')}</table>
