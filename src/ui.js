@@ -140,13 +140,20 @@ function viewTaches(c) {
 function stepCard(e, c) {
   const st = c.status[e.n], lot = e.lot, steps = lotSteps(lot.band);
   const late = (c.now - st.readyAt) / 1000;
+  // Avancer maintenant ou attendre que la jauge XP soit vide : niveau et réussite (partenaire de référence niv 100)
   let xp = '';
+  const base = (lot.xp0 || 0) + (lot.xp || 0), lvNow = st.xp ? st.xp.levelNow : levelFromXp(base);
   if (st.xp) {
-    const waiting = c.now < st.xp.refAt;
-    const dLvl = st.xp.levelRef - st.xp.levelNow;
-    xp = waiting && dLvl > 0
-      ? `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b> si tu avances maintenant, <b>${st.xp.levelRef}</b> si tu attends ${fmtTime(st.xp.refAt, c.now)}. Soit +${(dLvl * 0.3).toFixed(1)} % de chance sur un accouplement entre deux montures de ce lot.</p>`
-      : `<p class="note">XP : niveau final estimé <b>${st.xp.levelNow}</b>.</p>`;
+    const waiting = c.now < st.xp.refAt, L0 = st.xp.levelNow, L1 = st.xp.levelRef;
+    const pr = L => `${(prob(L, 100) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+    const what = st.step === 3 ? 'Niveau' : 'Niveau final';
+    const opt = (cls, title, L, extra) => `<div class="wo ${cls}"><div class="wo-h">${title}</div>
+      <div class="wo-r"><span class="muted">${what}</span><b>${L}</b>${extra ? `<span class="delta">+${L - L0}</span>` : ''}</div>
+      <div class="wo-r"><span class="muted">Réussite</span><b>${pr(L)}</b>${extra ? `<span class="delta">+${((prob(L, 100) - prob(L0, 100)) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} pt</span>` : ''}</div></div>`;
+    xp = waiting && L1 > L0
+      ? `<div class="waitbox">${opt('wo-now', 'Avancer maintenant', L0, false)}${opt('wo-later', `Attendre ${fmtTime(st.xp.refAt, c.now)} <span class="muted">· ${fmtDur((st.xp.refAt - c.now) / 1000)}</span>`, L1, true)}</div>
+        <p class="note">Réussite avec un partenaire de niveau 100, sans Optimakina. Attendre : jusqu'à ce que la jauge XP soit vide.</p>`
+      : `<div class="waitbox one">${opt('wo-now', 'Jauge XP vide', L0, false)}</div>`;
   }
   const head = `<div class="title"><h2>Enclos ${e.n} · étape ${st.step} → ${st.step < 3 ? st.step + 1 : 'sortie'}</h2><span class="badge ${late > 3600 ? 'acc' : 'ok'}">${readySince(st, c.now)}</span></div>`;
   let body;
@@ -156,7 +163,7 @@ function stepCard(e, c) {
     body = stepInstr(e, st.step, next, refillFrom ?? (st.xp ? st.xp.gaugeNow : e.xpGauge));
   } else {
     body = `<p>Les ${lot.ids.length} montures sont fécondes : sors-les dans l'étable.</p>
-      <div class="row small"><label>Niveau affiché en jeu (facultatif) <input class="num" type="number" min="1" max="200" id="lvl${e.n}"></label></div>`;
+      <div class="row small"><label>Niveau en jeu <input class="num" type="number" min="1" max="200" id="lvl${e.n}" value="${lvNow}" title="Prérempli avec le niveau estimé : corrige-le si le jeu affiche autre chose"></label></div>`;
   }
   return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${groupTiles(lot.ids)}${xp}
     <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">${ui.open === 'at' + e.n ? 'Fait à' : 'Fait'}</button>

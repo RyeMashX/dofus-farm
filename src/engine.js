@@ -94,7 +94,7 @@ export function levelFromXp(xp) {
 // ---- Probabilité de la génération cible ----------------------------------------------------
 export const prob = (L1, L2, opti) => Math.min(1, 0.30 + 0.0015 * ((L1 || 1) + (L2 || 1)) + (opti ? OPTI_BONUS : 0));
 
-// Niveau atteint par un lot standard : deux étapes d'XP de 12 h avec la jauge remplie au plafond du carburant
+// Niveau atteint par un lot standard : jauge XP remplie au plafond du carburant puis vidée aux étapes 1 et 3
 export function stdLot(settings) {
   const cap = FUELS[settings.xpFuel]?.cap ?? FUELS.philtre.cap;
   const xp = 2 * cap;                              // XP des étapes 1 et 3, jauge vidée à chaque fois
