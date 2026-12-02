@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
+  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -661,7 +661,17 @@ function viewCapture(c) {
   return sum + scanCard + form;
 }
 
-const pricesMissing = () => { const p = S.settings.prices || {}; return !bestNet(S.settings, S.settings.species).price || !p.extrait || !(p[S.settings.xpFuel] > 0); };
+// Prix manquants pour juger l'Optimakina : la liste exacte, pour savoir quoi remplir dans ⚙
+const missingPrices = () => {
+  const s = S.settings, p = s.prices || {}, sp = s.species, out = [];
+  if (!bestNet(s, sp).price) out.push(`un filet pour les ${SPECIES[sp].plural.toLowerCase()}`);
+  if (!(p.extrait > 0)) out.push('Extrait Gigantesque');
+  if (s.xpFuel !== 'extrait' && !(p[s.xpFuel] > 0)) out.push(`${FUELS[s.xpFuel]?.label || s.xpFuel} Gigantesque (carburant XP)`);
+  const noOpti = [2, 3, 4, 5, 6, 7, 8, 9, 10].filter(g => TYPES_BY_SP[sp].some(t => t.gen === g) && optiPriceOf(s, sp, g) == null);
+  if (noOpti.length) out.push(`Optimakina gen ${noOpti.join(', ')}`);
+  return out;
+};
+const pricesMissing = () => missingPrices().length > 0;
 
 // ---- Onglet Fécondation ------------------------------------------------------------------
 function viewFecondation(c) {
@@ -669,7 +679,7 @@ function viewFecondation(c) {
   const list = couples.length
     ? `<div class="card"><div class="title"><h2>Accouplements à faire</h2><span class="badge ok">${couples.length}</span></div>
       <p class="note">Classés par priorité : d'abord ce qui fait avancer la génération la plus haute.</p>
-      ${pricesMissing() ? '<p class="note" style="color:var(--accent)">Prix pas renseignés dans ⚙ : l\'outil ne peut pas juger si l\'Optimakina vaut le coup.</p>' : ''}
+      ${pricesMissing() ? `<p class="note" style="color:var(--accent)">Prix à renseigner dans ⚙ pour juger l'Optimakina : ${esc(missingPrices().join(', '))}.</p>` : ''}
       ${couples.map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
     : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
   const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupTiles(idle.map(m => m.id))}
