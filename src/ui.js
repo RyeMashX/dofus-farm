@@ -768,7 +768,7 @@ function cloneRow(cl) {
       <button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
     ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">
       ${same ? `<input type="hidden" name="ck${key}" value="a">` : `<div class="cl-os"><span class="muted small">Ressortie :</span>${side(cl.a, 'a')}${side(cl.b, 'b')}</div>`}
-      <div class="row small"><select class="cb">${bandOptions(null)}</select><label>niveau <input class="num tiny cl" type="number" min="1" max="200" placeholder="${cl.a.level || 1}"></label>
+      <div class="row small"><select class="cb">${bandOptions(null)}</select><span class="muted small">niveau 1</span>
         <span class="spacer"></span><button class="small primary" data-act="clone">Valider</button></div></div>` : ''}</div>`;
 }
 function viewRecyclage(c) {
@@ -1024,7 +1024,7 @@ function onClick(ev) {
       const f = t.closest('.form'), band = f.querySelector('.cb').value;
       const keep = f.querySelector(`input[name="ck${f.dataset.key}"]:checked, input[type=hidden][name="ck${f.dataset.key}"]`)?.value || 'a';
       ui.open = null;
-      run('clone', { aId: +f.dataset.a, bId: +f.dataset.b, keep, band: band === '' ? null : +band, level: +f.querySelector('.cl').value || undefined });
+      run('clone', { aId: +f.dataset.a, bId: +f.dataset.b, keep, band: band === '' ? null : +band });
       done('Clonage enregistré');
       break;
     }

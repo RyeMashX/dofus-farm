@@ -226,8 +226,8 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (!a || !b) break;
       const keep = p.keep === 'b' ? b : a;
       s.mounts = s.mounts.filter(m => m.id !== a.id && m.id !== b.id);
-      const level = p.level || keep.level || 1;
-      s.mounts.push(newMount(s, { type: keep.type, sex: keep.sex, band: p.band ?? null, level, xp: xpForLevel(level), origin: 'clone' }));
+      // le clone naît toujours niveau 1 (confirmé en jeu)
+      s.mounts.push(newMount(s, { type: keep.type, sex: keep.sex, band: p.band ?? null, level: 1, xp: 0, origin: 'clone' }));
       s.stats.clones++;
       log(s, now, `Clonage → ${TYPES[keep.type].name}`);
       break;
