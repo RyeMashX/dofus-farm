@@ -175,7 +175,7 @@ const NAVIGATEUR = `■ ETABLE     ENCLOS
 □ (Q Génération 1          2
 ■ FERTILITÉ         DRE
 ■ [R Fertile         2
-■  [A Non féconde      2
+□  [A Non féconde      2
 □   (G Non sénile         2
 ■ SEXE            ou
 ■ [M ® Monture femelle 2
@@ -193,7 +193,7 @@ test('lecture navigateur : titres bruités, sérénité entre cadres, cases coch
   assert.deepEqual(p.serenity, { lo: -5000, hi: -4001 });
   assert.deepEqual(p.sexe, { F: 2, M: 0 });
   assert.equal(p.fertilite.nonFeconde, 2);
-  assert.deepEqual(p.checked.fertilite, { fertile: true, nonFeconde: true, nonSenile: false });
+  assert.deepEqual(p.checked.fertilite, { fertile: true, nonFeconde: false, nonSenile: false });
   assert.deepEqual(p.checked.sexe, { F: true, M: false });
   assert.equal(p.statistiques.serMoy, 0, 'une ligne « Sérénité moyenne » ne doit pas être prise pour un titre');
   const step = scanPlan(newState(), 'reserve')[0];
@@ -209,7 +209,7 @@ test('lecture navigateur : titres bruités, sérénité entre cadres, cases coch
 });
 
 test('sexe vérifié par les cases cochées quand les nombres sont illisibles (vidéo dégradée)', () => {
-  const lines = [['FERTILITÉ a', 1], ['M Fertile 3', 1], ['[A Non féconde 3', 1], ['(Q Non sénile 3', 0], ['SEXE 2', 0.7], ['(0 © Monturefemelle 0', 0.1], ['; & & Monture mâle z', 1], ['; SÉRÉNITÉ BI', 0.8], ['de -5000 à 4001', null], ['COULEURS -—', 0], ['(3 Muldo Indigo 1', 0.1], ['(D Muldo Orchidée 2', 0.1]]
+  const lines = [['FERTILITÉ a', 1], ['M Fertile 3', 1], ['[A Non féconde 3', 0], ['(Q Non sénile 3', 0], ['SEXE 2', 0.7], ['(0 © Monturefemelle 0', 0.1], ['; & & Monture mâle z', 1], ['; SÉRÉNITÉ BI', 0.8], ['de -5000 à 4001', null], ['COULEURS -—', 0], ['(3 Muldo Indigo 1', 0.1], ['(D Muldo Orchidée 2', 0.1]]
     .map(([text, yellow]) => ({ text, yellow }));
   const step = scanPlan(newState(), 'reserve').find(s => s.band === 0 && s.sex === 'M');
   const r = checkStep(step, parsePanel(lines, { tab: 'etable' }));
@@ -237,4 +237,26 @@ test('comptes lus avec de mauvais filtres effacés quand les filtres sont corrig
   const c4 = { ...parsePanel(SCAN_CHARLES.replace('-4001', '-2001')), couleurs: { 'muldo:Doré': 3 }, seen: ['serenite', 'couleurs'] };
   m = mergeParsed([c1, c2, c3, c4], step);
   assert.deepEqual(m.couleurs, { 'muldo:Doré': 3 });
+});
+
+test('réserve : Fertile seule ; les nombres des cases décochées (Stérile 13) ne sont pas une erreur', () => {
+  const raw = `■ ETABLE       ENCLOS
+□ GÉNÉRATION             +
+■ FERTILITÉ         0
+■ M Fertile              1
+□ (C) Féconde             0
+□ M Non féconde          14
+□ (CO stérile              13
+□ (I Non sénile           14
+■ SEXE            o—
+□ ( 2 Monture femelle    0
+■ M et Monture mâle    14`;
+  const lines = raw.split('\n').map(l => ({ text: l.slice(2), yellow: l[0] === '■' ? 0.9 : 0.05 }));
+  const step = scanPlan(newState(), 'reserve').find(s => s.band === 2 && s.sex === 'M');
+  assert.deepEqual(step.fert, ['fertile']);
+  const r = checkStep(step, parsePanel(lines, { tab: 'etable' }));
+  assert.equal(r.items.find(i => i.k === 'Fertilité').s, 'ok');
+  // « Non féconde » cochée en plus : elle ajoute les stériles, il faut la décocher
+  const r2 = checkStep(step, parsePanel(lines.map(l => l.text.includes('Non féconde') ? { ...l, yellow: 0.9 } : l), { tab: 'etable' }));
+  assert.ok(r2.errors.includes('Fertilité : décocher Non féconde'));
 });

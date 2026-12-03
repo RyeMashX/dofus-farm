@@ -126,7 +126,9 @@ export function scanPlan(state, mode, n) {
   const reserve = () => {
     // zigzag : F,M | M,F | F,M… un seul filtre à changer entre deux étapes
     for (const b of BANDS) for (const sex of (b.id % 2 ? ['M', 'F'] : ['F', 'M']))
-      steps.push({ id: `res-${b.id}-${sex}`, kind: 'reserve', tab: 'etable', fert: ['fertile', 'nonFeconde'], sex, band: b.id });
+      // Fertile seule : en jeu, les cases d'une même section s'additionnent (OU). « Fertile + Non féconde »
+      // ajoutait les stériles, qui sont aussi « non fécondes ».
+      steps.push({ id: `res-${b.id}-${sex}`, kind: 'reserve', tab: 'etable', fert: ['fertile'], sex, band: b.id });
   };
   if (mode === 'reserve') reserve();
   if (mode === 'complet') {
@@ -176,12 +178,8 @@ export function checkStep(step, p) {
     if (step.sex === 'F' && M > 0) errors.push('Sexe : cocher Femelle seulement');
     if (step.sex === 'M' && F > 0) errors.push('Sexe : cocher Mâle seulement');
   }
-  const fe = p.fertilite;
-  if (!errors.some(e => e.startsWith('Fertilité'))) {
-    if (step.fert.includes('nonFeconde') && (fe.feconde > 0 || fe.sterile > 0)) errors.push('Fertilité : fécondes ou stériles comptées');
-    if (step.fert.includes('feconde') && (fe.nonFeconde > 0 || fe.sterile > 0)) errors.push('Fertilité : cocher Féconde seulement');
-    if (step.fert.includes('sterile') && (fe.feconde > 0 || fe.fertile > 0)) errors.push('Fertilité : cocher Stérile seulement');
-  }
+  // Les nombres de la section Fertilité ne dépendent pas de ses propres cases (en jeu : « Stérile 13 » s'affiche même
+  // décochée). Seules les cases cochées disent si le filtre est bon.
   if (!p.seen.includes('couleurs')) issues.push('Couleurs absentes');
   if (!p.serenity && step.band != null) issues.push('Sérénité illisible');
   const colorTotal = Object.values(p.couleurs).reduce((s, v) => s + v, 0);
