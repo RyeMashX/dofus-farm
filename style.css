@@ -596,3 +596,20 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .fe.z { opacity: .5; }
 .fe-t { font-size: 13px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
 .fe-t::before { content: 'versé '; color: var(--muted); font-weight: 400; font-size: 11px; }
+
+/* Clonage */
+.clr { border: 1px solid var(--line); border-radius: 9px; padding: 5px 8px; margin-top: 5px; background: var(--card2); }
+.clr.open { border-color: #5a4a26; }
+.cl-p { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.cl-x { color: var(--muted); font-weight: 700; }
+.cl-n { font-size: 13px; color: var(--accent); margin-left: 2px; }
+.cl-m { margin-top: 1px; }
+.cl-f { margin-top: 6px; padding: 6px; }
+.cl-os { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.cl-o { cursor: pointer; }
+.cl-o input { position: absolute; opacity: 0; pointer-events: none; }
+.cl-o .mtag { opacity: .45; border: 1px solid transparent; border-radius: 99px; padding-right: 6px; }
+.cl-o input:checked + .mtag { opacity: 1; border-color: var(--accent); }
+.empty-why { margin: 6px 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
+.cl-idle { margin-top: 8px; }
+.cl-idle summary { cursor: pointer; font-size: 13px; color: var(--muted); }

@@ -672,24 +672,27 @@ export const childrenOf = (a, b) => CHILDREN_OF[pairId(a, b)] || [];
 
 // ---- Clonage ----------------------------------------------------------------------------------
 // Deux stériles de même génération donnent une monture fertile, l'une des deux au hasard.
+// Paires de stériles de même génération (espèce de la stratégie). Une paire est utile si l'un des deux types
+// sert au plan : à faire naître (jobs), à capturer, ou déjà compté sur un clone (fromSterile, avec le recyclage).
+// Toutes les paires sont renvoyées, les utiles d'abord (useful), pour pouvoir expliquer pourquoi rien n'est conseillé.
 export function cloneSuggestions(state, plan) {
   const sp = plan.sp;
-  const demand = k => (plan.jobs[k] || 0) + (plan.capture[k] || 0);
-  const useful = k => (demand(k) > 1e-6 ? plan.V[k] : 0);
-  const st = state.mounts.filter(m => m.state === 'sterile' && TYPES[m.type]?.sp === sp);
+  const demand = k => (plan.jobs[k] || 0) + (plan.capture[k] || 0) + (plan.fromSterile?.[k] || 0);
+  const useful = k => (demand(k) > 1e-6 ? plan.V[k] || 1 : 0);
+  const st = state.mounts.filter(m => m.state === 'sterile' && !m.loc && TYPES[m.type]?.sp === sp);
   const byGen = {};
   for (const m of st) (byGen[TYPES[m.type].gen] ||= []).push(m);
   const out = [];
   for (const list of Object.values(byGen)) {
+    // un type utile est d'abord associé à un type différent : le clone a une chance sur deux d'être lui
     const sorted = [...list].sort((a, b) => useful(b.type) - useful(a.type));
     while (sorted.length >= 2) {
       const a = sorted.shift(), b = sorted.shift();
       const value = (useful(a.type) + useful(b.type)) / 2;
-      if (value <= 0) break;
-      out.push({ a, b, value, gen: TYPES[a.type].gen, both: useful(a.type) > 0 && useful(b.type) > 0 });
+      out.push({ a, b, value, useful: value > 0, gen: TYPES[a.type].gen, both: useful(a.type) > 0 && useful(b.type) > 0 });
     }
   }
-  return out.sort((x, y) => y.value - x.value);
+  return out.sort((x, y) => y.value - x.value || y.gen - x.gen);
 }
 
 // ---- Cibles et arbre (onglet Lignées) -----------------------------------------------------

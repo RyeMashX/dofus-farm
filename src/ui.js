@@ -124,9 +124,9 @@ function context(now) {
   const empty = encs.filter(e => !e.lot).map(e => e.n);
   const lots = chooseLots(S, plan, empty);
   const pr = pairings(S, plan);
-  const clones = cloneSuggestions(S, plan);
+  const allClones = cloneSuggestions(S, plan), clones = allClones.filter(x => x.useful);
   const status = Object.fromEntries(encs.filter(e => e.lot).map(e => [e.n, stepStatus(e, now, S.settings)]));
-  return { plan, encs, lots, pr, clones, status, now };
+  return { plan, encs, lots, pr, clones, allClones, status, now };
 }
 
 // ---- Onglet Tâches ------------------------------------------------------------------------
@@ -143,8 +143,9 @@ function viewTaches(c) {
       ${c.pr.couples.length > 3 ? `<div class="row"><button class="link" data-act="goto" data-view="fecondation">Voir les ${c.pr.couples.length} accouplements</button></div>` : ''}</div>`);
   }
   for (const l of c.lots) out.push(lotCard(l, c));
-  if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages utiles</h2><span class="badge info">${c.clones.length}</span></div>
-    <p class="note">Des montures stériles peuvent redevenir utiles par clonage.</p><button class="link" data-act="goto" data-view="recyclage">Ouvrir Clonage</button></div>`);
+  if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages à faire</h2><span class="badge ok">${c.clones.length}</span></div>
+    ${groupClones(c.clones).slice(0, 4).map(cloneRow).join('')}
+    ${groupClones(c.clones).length > 4 ? `<div class="row"><button class="link" data-act="goto" data-view="recyclage">Voir tous les clonages</button></div>` : ''}</div>`);
   const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone && c.status[e.n].readyAt != null).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
   if (busy.length) out.push(echeances(busy, c));
   if (!out.length) out.push(`<div class="card"><h2>Rien à faire pour l'instant</h2><p class="note">Commence par saisir des captures dans l'onglet Capture.</p></div>`);
@@ -726,18 +727,39 @@ function freeMateForm() {
 }
 
 // ---- Onglet Clonage (et extraction des stériles en trop) ----------------------------------------------------------------------
+// Paires identiques regroupées (même type et même sexe des deux côtés) : une ligne « ×n »
+function groupClones(list) {
+  const by = new Map();
+  for (const cl of list) {
+    const k = [cl.a.type + cl.a.sex, cl.b.type + cl.b.sex].sort().join('|') + cl.useful + cl.both;
+    by.has(k) ? by.get(k).n++ : by.set(k, { ...cl, n: 1 });
+  }
+  return [...by.values()];
+}
+// Une ligne de clonage (compacte), avec la saisie du résultat quand on clique « Fait »
+function cloneRow(cl) {
+  const key = 'cl' + cl.a.id + '-' + cl.b.id, open = ui.open === key;
+  const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex;
+  const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}>${mtag(m.type, sexIcon(m.sex))}</label>`;
+  const note = !cl.useful ? 'pas utile pour l\'instant' : cl.both ? 'les deux issues sont utiles' : 'une issue sur deux utile';
+  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}${cl.n > 1 ? `<b class="cl-n" title="${cl.n} paires identiques">×${cl.n}</b>` : ''}
+      <span class="spacer"></span><button class="small ${open ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
+    <div class="cl-m muted small">gen ${cl.gen} · ${same ? 'résultat certain' : note}</div>
+    ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">
+      ${same ? `<input type="hidden" name="ck${key}" value="a">` : `<div class="cl-os"><span class="muted small">Ressortie :</span>${side(cl.a, 'a')}${side(cl.b, 'b')}</div>`}
+      <div class="row small"><select class="cb">${bandOptions(null)}</select><label>niveau <input class="num tiny cl" type="number" min="1" max="200" placeholder="${cl.a.level || 1}"></label>
+        <span class="spacer"></span><button class="small primary" data-act="clone">Valider</button></div></div>` : ''}</div>`;
+}
 function viewRecyclage(c) {
-  const sug = c.clones.length ? `<div class="card"><h2>Clonages conseillés</h2>
-    <p class="note">Deux stériles de même génération donnent une monture fertile, l'une des deux au hasard (couleur et sexe), jauges à zéro.</p>
-    ${c.clones.map(cl => {
-      const key = 'cl' + cl.a.id + '-' + cl.b.id;
-      return `<div class="row"><span class="grow cpl">${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="muted">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}<span class="muted small">gen ${cl.gen}${cl.both ? ' · les deux issues sont utiles' : ' · une issue sur deux utile'}</span></span>
-        <button class="small ok" data-act="toggle" data-k="${key}">${ui.open === key ? 'Fermer' : 'Fait'}</button></div>
-        ${ui.open === key ? `<div class="form" data-a="${cl.a.id}" data-b="${cl.b.id}"><div class="row small">Résultat :
-          <select id="ck"><option value="a">${tname(cl.a.type)} ${cl.a.sex === 'M' ? '♂' : '♀'}</option><option value="b">${tname(cl.b.type)} ${cl.b.sex === 'M' ? '♂' : '♀'}</option></select>
-          <select id="cb">${bandOptions(null)}</select><label>niv <input class="num tiny" type="number" id="cl" min="1" max="200"></label></div>
-          <div class="row"><button class="small primary" data-act="clone">Valider</button></div></div>` : ''}`;
-    }).join('')}</div>` : '';
+  const all = c.allClones, ok = groupClones(all.filter(x => x.useful)), idle = groupClones(all.filter(x => !x.useful));
+  const nSt = S.mounts.filter(m => m.state === 'sterile' && TYPES[m.type]?.sp === c.plan.sp).length;
+  const why = !nSt ? `Aucune monture stérile de l'espèce suivie (${esc(SPECIES[c.plan.sp].plural)}). Après un accouplement, les deux parents deviennent stériles et arrivent ici.`
+    : !all.length ? `Il faut deux stériles de la même génération pour cloner : aucune génération n'en a deux.`
+    : `Aucun clonage utile pour l'instant : le plan n'a besoin d'aucun de ces types (tes montures fertiles suffisent, ou le type est déjà obtenu). Les paires possibles sont plus bas, si tu veux cloner quand même.`;
+  const sug = `<div class="card"><div class="title"><h2>Clonages conseillés</h2>${ok.length ? `<span class="badge ok">${c.clones.length}</span>` : ''}</div>
+    <p class="note">Deux stériles de même génération donnent une monture fertile : l'une des deux, au hasard (couleur et sexe), jauges à zéro. Elle repasse ensuite par un enclos pour redevenir féconde.</p>
+    ${ok.length ? ok.map(cloneRow).join('') : `<p class="empty-why">${why}</p>`}
+    ${idle.length ? `<details class="cl-idle"${ok.length ? '' : ' open'}><summary>Paires possibles, pas utiles pour l'instant <span class="muted">(${all.length - c.clones.length})</span></summary>${idle.map(cloneRow).join('')}</details>` : ''}</div>`;
   const st = S.mounts.filter(m => m.state === 'sterile');
   const groups = {};
   for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
@@ -888,7 +910,7 @@ function render() {
   main.innerHTML = VIEWS[ui.view](c);
   (root.scrollingElement || document.documentElement).scrollTop = scroll;
   root.body.className = 'view-' + ui.view + (root !== document ? ' pip' : '');
-  const readyN = c.encs.filter(e => e.lot && (c.status[e.n].fertDone || c.status[e.n].blocked)).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0);
+  const readyN = c.encs.filter(e => e.lot && (c.status[e.n].fertDone || c.status[e.n].blocked)).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0) + (c.clones.length ? 1 : 0);
   for (const b of root.querySelectorAll('#tabs button')) {
     b.classList.toggle('on', b.dataset.view === ui.view);
     if (b.dataset.view === 'taches') b.innerHTML = 'Tâches' + (readyN ? `<span class="cnt">${readyN}</span>` : '');
@@ -973,9 +995,11 @@ function onClick(ev) {
     }
     case 'freePick': ui.freeA = $('#fa').value; ui.freeB = $('#fb').value; render(); break;
     case 'clone': {
-      const f = t.closest('.form'), band = f.querySelector('#cb').value;
+      const f = t.closest('.form'), band = f.querySelector('.cb').value;
+      const keep = f.querySelector(`input[name="ck${f.dataset.key}"]:checked, input[type=hidden][name="ck${f.dataset.key}"]`)?.value || 'a';
       ui.open = null;
-      run('clone', { aId: +f.dataset.a, bId: +f.dataset.b, keep: f.querySelector('#ck').value, band: band === '' ? null : +band, level: +f.querySelector('#cl').value || undefined });
+      run('clone', { aId: +f.dataset.a, bId: +f.dataset.b, keep, band: band === '' ? null : +band, level: +f.querySelector('.cl').value || undefined });
+      done('Clonage enregistré');
       break;
     }
     case 'extract': run('extract', { id: +t.dataset.id }); break;
