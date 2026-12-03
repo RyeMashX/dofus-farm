@@ -741,10 +741,10 @@ function cloneRow(cl) {
   const key = 'cl' + cl.a.id + '-' + cl.b.id, open = ui.open === key;
   const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex;
   const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}>${mtag(m.type, sexIcon(m.sex))}</label>`;
-  const note = !cl.useful ? 'pas utile pour l\'instant' : cl.both ? 'les deux issues sont utiles' : 'une issue sur deux utile';
+  const half = cl.useful && !cl.both && !same;
   return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}${cl.n > 1 ? `<b class="cl-n" title="${cl.n} paires identiques">×${cl.n}</b>` : ''}
-      <span class="spacer"></span><button class="small ${open ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
-    <div class="cl-m muted small">gen ${cl.gen} · ${same ? 'résultat certain' : note}</div>
+      <span class="muted small" title="Génération">g${cl.gen}</span>${half ? '<span class="badge" title="Un seul des deux types sert au plan : une chance sur deux">1 sur 2</span>' : ''}
+      <span class="spacer"></span><button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
     ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">
       ${same ? `<input type="hidden" name="ck${key}" value="a">` : `<div class="cl-os"><span class="muted small">Ressortie :</span>${side(cl.a, 'a')}${side(cl.b, 'b')}</div>`}
       <div class="row small"><select class="cb">${bandOptions(null)}</select><label>niveau <input class="num tiny cl" type="number" min="1" max="200" placeholder="${cl.a.level || 1}"></label>
@@ -753,18 +753,19 @@ function cloneRow(cl) {
 function viewRecyclage(c) {
   const all = c.allClones, ok = groupClones(all.filter(x => x.useful)), idle = groupClones(all.filter(x => !x.useful));
   const nSt = S.mounts.filter(m => m.state === 'sterile' && TYPES[m.type]?.sp === c.plan.sp).length;
-  const why = !nSt ? `Aucune monture stérile de l'espèce suivie (${esc(SPECIES[c.plan.sp].plural)}). Après un accouplement, les deux parents deviennent stériles et arrivent ici.`
-    : !all.length ? `Il faut deux stériles de la même génération pour cloner : aucune génération n'en a deux.`
-    : `Aucun clonage utile pour l'instant : le plan n'a besoin d'aucun de ces types (tes montures fertiles suffisent, ou le type est déjà obtenu). Les paires possibles sont plus bas, si tu veux cloner quand même.`;
-  const sug = `<div class="card"><div class="title"><h2>Clonages conseillés</h2>${ok.length ? `<span class="badge ok">${c.clones.length}</span>` : ''}</div>
-    <p class="note">Deux stériles de même génération donnent une monture fertile : l'une des deux, au hasard (couleur et sexe), jauges à zéro. Elle repasse ensuite par un enclos pour redevenir féconde.</p>
+  const why = !nSt ? 'Aucune stérile pour l\'instant.' : !all.length ? 'Pas deux stériles de même génération.' : 'Aucun utile : tes fertiles couvrent le plan.';
+  const sug = `<div class="card"><div class="title"><h2>Clonages conseillés</h2>${ok.length ? `<span class="badge ok">${c.clones.length}</span>` : ''}${infoBtn('icl')}</div>
+    ${infoBox('icl', `<ul><li>Deux stériles de même génération donnent une monture fertile : l'une des deux, au hasard (couleur et sexe).</li>
+      <li>Le clone repasse par un enclos pour redevenir féconde.</li>
+      <li>Une paire est conseillée si le plan a besoin d'un des deux types. Les autres sont rangées dans « Paires possibles ».</li>
+      <li>Les parents deviennent stériles après un accouplement.</li></ul>`)}
     ${ok.length ? ok.map(cloneRow).join('') : `<p class="empty-why">${why}</p>`}
-    ${idle.length ? `<details class="cl-idle"${ok.length ? '' : ' open'}><summary>Paires possibles, pas utiles pour l'instant <span class="muted">(${all.length - c.clones.length})</span></summary>${idle.map(cloneRow).join('')}</details>` : ''}</div>`;
+    ${idle.length ? `<details class="cl-idle"><summary>Paires possibles&nbsp;<span class="muted">(${all.length - c.clones.length})</span></summary>${idle.map(cloneRow).join('')}</details>` : ''}</div>`;
   const st = S.mounts.filter(m => m.state === 'sterile');
   const groups = {};
   for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
   const list = `<div class="card"><h2>Stériles · extraction</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>`)).join('')}</div>
-    <p class="note">Une stérile sert d'abord au clonage. Extraire seulement celles en trop (sans partenaire de même génération, ou dont tu n'as plus besoin) : la monture disparaît contre des ressources (autant que sa génération, à partir de la gen 2).</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
+    <p class="note">À extraire seulement si elle est en trop : elle disparaît contre des ressources.</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
   const stats = `<div class="card"><h2>Compteurs</h2><div class="kpis">
     <div class="kpi"><div class="v">${S.stats.births}</div><div class="l">naissances (succès : 1 000)</div><div class="bar"><i style="width:${Math.min(100, S.stats.births / 10)}%"></i></div></div>
     <div class="kpi"><div class="v">${S.stats.matings ? pct(S.stats.matingsOk / S.stats.matings) : '-'}</div><div class="l">réussite des accouplements</div></div>
