@@ -600,9 +600,12 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 /* Clonage */
 .clr { border: 1px solid var(--line); border-radius: 9px; padding: 5px 8px; margin-top: 5px; background: var(--card2); }
 .clr.open { border-color: #5a4a26; }
-.cl-p { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.cl-p { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) 30px auto; align-items: center; gap: 5px; }
+.cl-p .mtag { min-width: 0; }
+.cl-p .mtag .lib { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cl-h { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #2a2d35; color: var(--accent); font-size: 11px; font-weight: 800; }
 .cl-x { color: var(--muted); font-weight: 700; }
-.cl-n { font-size: 13px; color: var(--accent); margin-left: 2px; }
+.cl-n { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--accent); }
 .cl-m { margin-top: 1px; }
 .cl-f { margin-top: 6px; padding: 6px; }
 .cl-os { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }

@@ -761,9 +761,9 @@ function cloneRow(cl) {
   const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex;
   const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}>${mtag(m.type, sexIcon(m.sex))}</label>`;
   const half = cl.useful && !cl.both && !same;
-  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}${cl.n > 1 ? `<b class="cl-n" title="${cl.n} paires identiques">×${cl.n}</b>` : ''}
-      ${half ? '<span class="badge" title="Un seul des deux types sert au plan : une chance sur deux">1 sur 2</span>' : ''}
-      <span class="spacer"></span><button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
+  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}
+      <span class="cl-n">${cl.n > 1 ? `<b title="${cl.n} paires identiques">×${cl.n}</b>` : ''}${half ? '<span class="cl-h" title="Un seul des deux types sert au plan : une chance sur deux">½</span>' : ''}</span>
+      <button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
     ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">
       ${same ? `<input type="hidden" name="ck${key}" value="a">` : `<div class="cl-os"><span class="muted small">Ressortie :</span>${side(cl.a, 'a')}${side(cl.b, 'b')}</div>`}
       <div class="row small"><select class="cb">${bandOptions(null)}</select><label>niveau <input class="num tiny cl" type="number" min="1" max="200" placeholder="${cl.a.level || 1}"></label>
