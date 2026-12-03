@@ -220,8 +220,8 @@ function mateForm(a, b, target, opti) {
         <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
   };
   return `<div class="form mate" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
-    <div class="babies">${babyCard(1)}${babyCard(2)}<button class="baby-add" data-act="baby2"><b>+ Bébé 2</b><span>monture avec Reproducteur</span></button></div>
-    <div class="mate-foot"><label class="optk"><input type="checkbox" id="bopti" ${opti ? 'checked' : ''}><span>Optimakina utilisée</span></label>
+    <div class="babies">${babyCard(1)}${babyCard(2)}</div>
+    <div class="mate-foot"><button class="secondary small baby-add" data-act="baby2" title="Une monture avec la capacité Reproducteur peut donner deux bébés">+ Bébé 2</button>
       <span class="spacer"></span><button class="primary" data-act="mate">Valider la naissance</button></div></div>`;
 }
 
@@ -936,7 +936,7 @@ function onClick(ev) {
       }
       if (babies.some(b => b.band == null) && !confirm('Sérénité du bébé non renseignée : il ne pourra pas être placé dans un lot tant qu\'elle manque. Continuer ?')) return;
       ui.open = null; ui.freeA = ui.freeB = null;
-      run('mate', { aId: +f.dataset.a, bId: +f.dataset.b, babies, opti: f.querySelector('#bopti').checked, target: f.dataset.target || null });
+      run('mate', { aId: +f.dataset.a, bId: +f.dataset.b, babies, target: f.dataset.target || null });
       done('Accouplement enregistré');
       break;
     }
