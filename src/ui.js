@@ -92,7 +92,10 @@ function gaugeInstr(gauge, enc, refillFrom, edit) {
   // remplir jusqu'à `dose` ; la jauge contient déjà `have`, il faut verser `pour`
   const have = gauge.have || 0, pour = gauge.pour ?? gauge.dose;
   const ed = edit && fuelEditor(pour, 'extrait', gauge.g);
-  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(gauge.dose)}</b><span class="gl-f">${ed ? ed[0] : pour > 0 ? fuelItems(pour, 'extrait', gauge.g) : '<span class="muted small">déjà assez</span>'}${have > 0 ? `<span class="muted small gl-c" title="Ce qui reste dans la jauge de l'enclos">actuelle ${fmtInt(Math.round(have))}</span>` : ''}</span></div>${ed ? ed[1] : ''}`;
+  // les carburants vont par 2 000 : on affiche ce que la jauge contiendra vraiment, et le besoin s'il est plus bas
+  const after = pour > 0 ? Math.round(have) + compose(pour).reduce((t, x) => t + x.pts, 0) : gauge.dose;
+  const need = after > Math.round(gauge.dose) + 1 ? `<span class="muted small gl-need" title="Les carburants vont par 2 000 : on arrondit au-dessus">besoin ${fmtInt(gauge.dose)}</span>` : '';
+  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(after)}</b><span class="gl-f">${need}${ed ? ed[0] : pour > 0 ? fuelItems(pour, 'extrait', gauge.g) : '<span class="muted small">déjà assez</span>'}${have > 0 ? `<span class="muted small gl-c" title="Ce qui reste dans la jauge de l'enclos">actuelle ${fmtInt(Math.round(have))}</span>` : ''}</span></div>${ed ? ed[1] : ''}`;
 }
 function stepInstr(enc, fromStep, toStep, refillFrom, edit) {
   const band = enc.lot ? enc.lot.band : toStep.band;
