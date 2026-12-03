@@ -117,6 +117,26 @@ const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
   .map(t => `<option value="${t.key}" ${sel === t.key ? 'selected' : ''}>gen ${t.gen} · ${esc(t.name)}</option>`).join('');
 
+// Carré de génération
+const gsq = g => `<span class="gsq" title="Génération ${g}">G${g}</span>`;
+// Sélecteur de type de monture avec images. Un champ caché porte la valeur (id, classe), comme l'ancienne liste.
+// groups : [[titre, clés]] ; un titre numérique s'affiche en carré de génération.
+function typePick(id, groups, sel, { cls = '', empty = '' } = {}) {
+  const cur = k => k ? `${gsq(TYPES[k].gen)}${mtag(k)}` : `<span class="muted">${empty}</span>`;
+  const opt = k => `<button type="button" class="tp-o${k === sel ? ' on' : ''}" data-act="tpSel" data-v="${k}" data-g="${TYPES[k].gen}" title="${tname(k)} · gen ${TYPES[k].gen}">${ico(k)}<span class="lib">${tname(k)}</span></button>`;
+  return `<div class="tpick"><input type="hidden" id="${id}" class="${cls}" value="${sel || ''}">
+    <button type="button" class="tp-btn" data-act="tpOpen"><span class="tp-cur">${cur(sel)}</span><span class="tp-chev">▾</span></button>
+    <div class="tp-pop" hidden>${groups.filter(([, ks]) => ks.length).map(([lab, ks]) => `<div class="tp-g"><div class="tp-l">${typeof lab === 'number' ? gsq(lab) : `<span class="tp-lt">${lab}</span>`}</div><div class="tp-os">${ks.map(opt).join('')}</div></div>`).join('')}</div></div>`;
+}
+const byGen = keys => { const g = {}; for (const k of keys) (g[TYPES[k].gen] ||= []).push(k); return Object.entries(g).sort((a, b) => a[0] - b[0]).map(([n, ks]) => [+n, ks]); };
+function tpSet(pick, k) {
+  const inp = pick.querySelector('input[type=hidden]');
+  inp.value = k || '';
+  pick.querySelector('.tp-cur').innerHTML = k ? `${gsq(TYPES[k].gen)}${mtag(k)}` : '';
+  for (const o of pick.querySelectorAll('.tp-o')) o.classList.toggle('on', o.dataset.v === k);
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 // ---- Contexte calculé à chaque rendu ---------------------------------------------------
 function context(now) {
   const plan = buildPlan(S);
@@ -239,7 +259,7 @@ function mateForm(a, b, target, opti) {
     const def = n === 1 ? first : '';
     return `<div class="baby${n === 2 ? ' b2' : ''}"${n === 2 ? ' hidden' : ''}>
       <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? `<span class="baby-hint">Reproducteur</span><button class="icob" data-act="baby2x" title="Retirer le bébé 2">✕</button>` : ''}</div>
-      <select id="bt${n}" class="baby-type">${n === 2 ? '<option value="">Aucun</option>' : ''}${kids.map(k => `<option value="${k}">${tname(k)} · cible</option>`).join('')}<optgroup label="Autre">${typeOptions(sp, maxGen, n === 1 && !kids.length ? target : null)}</optgroup></select>
+      ${typePick('bt' + n, [['Cible', kids], ...byGen(TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10) && !kids.includes(t.key)).map(t => t.key))], def, { cls: 'baby-type' })}
       <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === 'M' ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
         <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
   };
@@ -456,8 +476,7 @@ function etableEdit() {
   const seg = (id, opts, sel) => `<span class="fg seg-in" data-seg="${id}">${opts.map(([v, l]) => `<button type="button" class="${v === sel ? 'on' : ''}" data-act="segPick" data-seg="${id}" data-v="${v}">${l}</button>`).join('')}</span>`;
   const f = ui.newM ||= { sex: 'M', state: 'fertile' };
   const create = `<div class="form"><div class="sec-h" style="margin:0 0 6px">Créer des montures</div>
-    <div class="row small"><select id="amsp" title="Espèce">${Object.entries(SPECIES).map(([k, x]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${x.plural}</option>`).join('')}</select><select id="amg" title="Génération"><option value="">toutes gen</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<option value="${g}" ${f.gen === g ? 'selected' : ''}>gen ${g}</option>`).join('')}</select>
-      <select id="amt" title="Type">${TYPES_BY_SP[sp].filter(t => !f.gen || t.gen === f.gen).map(t => `<option value="${t.key}" ${f.type === t.key ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
+    <div class="row small"><select id="amsp" title="Espèce">${Object.entries(SPECIES).map(([k, x]) => `<option value="${k}" ${k === sp ? 'selected' : ''}>${x.plural}</option>`).join('')}</select>${typePick('amt', byGen(TYPES_BY_SP[sp].map(t => t.key)), TYPES_BY_SP[sp].some(t => t.key === f.type) ? f.type : TYPES_BY_SP[sp][0].key)}</div>
     <div class="row small">${seg('sex', [['M', '<b class="sex-M">♂</b>'], ['F', '<b class="sex-F">♀</b>']], f.sex)}${seg('state', [['fertile', 'fertile'], ['feconde', 'féconde'], ['sterile', 'stérile']], f.state)}</div>
     <div class="row small"><select id="amb">${bandOptions(f.band ?? null)}</select><label>niv <input class="num tiny" type="number" id="aml" value="${f.level || 1}" min="1" max="200"></label><label>quantité <input class="num tiny" type="number" id="amn" value="1" min="1" max="50"></label><button class="small primary" data-act="addMount">Créer</button></div>
     <p class="note">Pour une correction. Les nouvelles captures se saisissent plutôt par le scan ou dans Capture.</p></div>`;
@@ -580,7 +599,7 @@ function editForm(colors) {
   const present = new Set(colors.map(([k]) => k));
   const rows = colors.length ? colors : TYPES_BY_SP[sp].filter(t => t.gen === 1).map(t => [t.key, 0]);
   return `<div class="edl">${rows.map(([k, v]) => `<label class="edl-l">${ico(k)}<span class="lib">${tname(k)}</span><input class="num" inputmode="numeric" data-ed="${k}" value="${v}"></label>`).join('')}</div>
-    <div class="row small"><select id="ed-add"><option value="">+ ajouter un type…</option>${TYPES_BY_SP[sp].filter(t => !present.has(t.key)).map(t => `<option value="${t.key}">gen ${t.gen} · ${esc(t.name)}</option>`).join('')}</select></div>`;
+    <div class="row small">${typePick('ed-add', byGen(TYPES_BY_SP[sp].filter(t => !present.has(t.key)).map(t => t.key)), '', { empty: '+ ajouter un type' })}</div>`;
 }
 function stepShort(s) {
   if (s.kind === 'enclos') return `Enclos ${s.enclos}`;
@@ -742,8 +761,8 @@ function cloneRow(cl) {
   const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex;
   const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}>${mtag(m.type, sexIcon(m.sex))}</label>`;
   const half = cl.useful && !cl.both && !same;
-  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}${cl.n > 1 ? `<b class="cl-n" title="${cl.n} paires identiques">×${cl.n}</b>` : ''}
-      <span class="muted small" title="Génération">g${cl.gen}</span>${half ? '<span class="badge" title="Un seul des deux types sert au plan : une chance sur deux">1 sur 2</span>' : ''}
+  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}${cl.n > 1 ? `<b class="cl-n" title="${cl.n} paires identiques">×${cl.n}</b>` : ''}
+      ${half ? '<span class="badge" title="Un seul des deux types sert au plan : une chance sur deux">1 sur 2</span>' : ''}
       <span class="spacer"></span><button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
     ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">
       ${same ? `<input type="hidden" name="ck${key}" value="a">` : `<div class="cl-os"><span class="muted small">Ressortie :</span>${side(cl.a, 'a')}${side(cl.b, 'b')}</div>`}
@@ -934,6 +953,11 @@ function atFrom(id) {
 
 function onClick(ev) {
   const t = ev.target.closest('[data-act], #tabs button, #settings-btn, #undo');
+  const root = ev.currentTarget;
+  // sélecteur de type : un seul ouvert, fermé par un clic ailleurs
+  for (const p of root.querySelectorAll?.('.tp-pop:not([hidden])') ?? []) if (!p.closest('.tpick').contains(ev.target)) p.hidden = true;
+  if (t?.dataset.act === 'tpOpen') { const p = t.closest('.tpick').querySelector('.tp-pop'); p.hidden = !p.hidden; return; }
+  if (t?.dataset.act === 'tpSel') { const pk = t.closest('.tpick'); pk.querySelector('.tp-pop').hidden = true; tpSet(pk, t.dataset.v); return; }
   if (!t) return;
   if (t.dataset.act === 'toastUndo') { if (undoStack.length) { S = undoStack.pop(); save(S); render(); } t.closest('.toast')?.remove(); return; }
   if (Date.now() < lockUntil && t.dataset.act) return;
@@ -976,8 +1000,7 @@ function onClick(ev) {
     case 'baby2': case 'baby2x': {
       const f = t.closest('.form'), card = f.querySelector('.baby.b2'), sel = f.querySelector('#bt2'), on = a === 'baby2';
       card.hidden = !on; f.querySelector('.baby-add').hidden = on;
-      sel.selectedIndex = on ? 1 : 0;
-      card.querySelector('.baby-ic').innerHTML = on ? ico(sel.value) : '<span class="ico"></span>';
+      tpSet(sel.closest('.tpick'), on ? sel.closest('.tpick').querySelector('.tp-o')?.dataset.v : '');
       break;
     }
     case 'mate': {
