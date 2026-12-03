@@ -213,14 +213,14 @@ function mateForm(a, b, target, opti) {
   const first = kids[0] ?? target;
   const babyCard = n => {
     const def = n === 1 ? first : '';
-    return `<div class="baby${def ? '' : ' empty'}">
-      <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? '<span class="baby-hint">avec Reproducteur</span>' : ''}</div>
+    return `<div class="baby${n === 2 ? ' b2' : ''}"${n === 2 ? ' hidden' : ''}>
+      <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? `<span class="baby-hint">Reproducteur</span><button class="icob" data-act="baby2x" title="Retirer le bébé 2">✕</button>` : ''}</div>
       <select id="bt${n}" class="baby-type">${n === 2 ? '<option value="">Aucun</option>' : ''}${kids.map(k => `<option value="${k}">${tname(k)} · cible</option>`).join('')}<optgroup label="Autre">${typeOptions(sp, maxGen, n === 1 && !kids.length ? target : null)}</optgroup></select>
       <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === 'M' ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
         <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
   };
   return `<div class="form mate" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
-    <div class="babies">${babyCard(1)}${babyCard(2)}</div>
+    <div class="babies">${babyCard(1)}${babyCard(2)}<button class="baby-add" data-act="baby2"><b>+ Bébé 2</b><span>monture avec Reproducteur</span></button></div>
     <div class="mate-foot"><label class="optk"><input type="checkbox" id="bopti" ${opti ? 'checked' : ''}><span>Optimakina utilisée</span></label>
       <span class="spacer"></span><button class="primary" data-act="mate">Valider la naissance</button></div></div>`;
 }
@@ -919,6 +919,13 @@ function onClick(ev) {
       ui.open = null; render(); done(`Enclos ${n} : ${GAUGES[g].label} à ${fmtInt(value)}`); break;
     }
     case 'setXpGauge': run('setXpGauge', { n, value: +$('#xpg').value }); ui.open = null; render(); done(`Enclos ${n} : jauge XP mise à jour`); break;
+    case 'baby2': case 'baby2x': {
+      const f = t.closest('.form'), card = f.querySelector('.baby.b2'), sel = f.querySelector('#bt2'), on = a === 'baby2';
+      card.hidden = !on; f.querySelector('.baby-add').hidden = on;
+      sel.selectedIndex = on ? 1 : 0;
+      card.querySelector('.baby-ic').innerHTML = on ? ico(sel.value) : '<span class="ico"></span>';
+      break;
+    }
     case 'mate': {
       const f = t.closest('.form');
       const babies = [];

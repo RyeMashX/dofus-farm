@@ -574,4 +574,13 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .mate-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .optk { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px 5px 8px; font-size: 13px; }
 .optk:has(input:checked) { border-color: #5a4a26; background: #2a2414; color: var(--accent); font-weight: 600; }
-@media (max-width: 460px) { .babies { grid-template-columns: 1fr; } .mate-foot .primary { flex: 1; } }
+@media (max-width: 460px) { .babies { grid-template-columns: 1fr; } .mate-foot .primary { flex: 1; white-space: nowrap; } }
+
+.baby[hidden], .baby-add[hidden] { display: none; }
+.baby-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: transparent; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); cursor: pointer; padding: 8px; min-height: 60px; }
+.baby-add b { font-size: 13px; color: var(--text); }
+.baby-add span { font-size: 11px; }
+.baby-add:hover { border-color: var(--accent); color: var(--accent); }
+.baby .baby-h .icob { width: 22px; height: 22px; font-size: 11px; }
+.baby .baby-hint + .icob { margin-left: 4px; }
+@media (max-width: 460px) { .baby-add { flex-direction: row; min-height: 0; gap: 8px; padding: 7px; } }
