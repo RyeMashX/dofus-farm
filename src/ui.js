@@ -107,6 +107,8 @@ const filterHint = band => `<span class="flt-s"><span class="muted">Dans l'étab
 const sexN = (n, sx) => n ? `<b class="sex-${sx}">${n}<small>${sx === 'F' ? '♀' : '♂'}</small></b>` : '';
 const mtile = (k, right = '', cls = '', attrs = '', sub = '') => `<div class="tile${cls ? ' ' + cls : ''}" title="${tname(k)} · gen ${TYPES[k]?.gen ?? '?'}" ${attrs}>${ico(k)}${sub ? `<span class="tile-txt"><span class="lib">${tname(k)}</span><span class="tile-sub muted">${sub}</span></span>` : `<span class="lib">${tname(k)}</span>`}<span class="spacer"></span>${right}</div>`;
 // Tuile compacte en ligne, pour un texte (couples, arbre des lignées)
+// ordre alphabétique, comme le filtre de l'étable en jeu (accents ignorés : Ebène, Écarlate…)
+const byName = (a, b) => tname(a).localeCompare(tname(b), 'fr', { sensitivity: 'base' });
 const mtag = (k, extra = '') => `<span class="mtag">${ico(k)}<span class="lib">${tname(k)}</span>${extra}</span>`;
 const groupTiles = ids => {
   const by = {};
@@ -524,7 +526,7 @@ function scanSummary(cmp, t, sc) {
   const KL = { reserve: 'Réserve', feconde: 'Fécondes', sterile: 'Stériles', enclos: 'Enclos' };
   const kinds = Object.keys(G.byKind);
   const types = [...new Set([...Object.keys(G.byType), ...Object.keys(O.byType)])]
-    .map(k => [k, G.byType[k] || 0, O.byType[k] || 0]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+    .map(k => [k, G.byType[k] || 0, O.byType[k] || 0]).sort((a, b) => byName(a[0], b[0]));
   const caseT = ([k, g, o]) => `<div class="case mt${g !== o ? ' dif' : ''}${g ? '' : ' vide'}" title="${tname(k)}"><div class="hd">${ico(k)}<span class="lib">${tname(k)}</span></div><span class="val">${g}${was(g, o)}</span></div>`;
   const nDiff = t.slices.filter(x => x.diff).length;
   const slice = x => `<div class="sl${x.diff ? ' dif' : ''}"><div class="sl-h"><b>${esc(stepShort(x.step))}</b>${x.step.band != null ? `<span class="muted">${esc(bandLabel(x.step.band))}</span>` : ''}<span class="spacer"></span><span class="sl-n">${x.n}${was(x.n, x.tool)}</span></div>
@@ -572,7 +574,7 @@ function scanStep(sc, cur) {
   const title = !any ? 'Enregistré : rien pour l\'instant' : { ok: 'Enregistré : tout est lu', wait: 'Enregistré : à compléter', bad: 'Enregistré : à corriger' }[state];
   const filterItems = chk.items.filter(it => it.k !== 'Montures');
   const mont = chk.items.find(it => it.k === 'Montures');
-  const colors = Object.entries(parsed.couleurs).sort((a, b) => b[1] - a[1] || (TYPES[a[0]]?.gen ?? 0) - (TYPES[b[0]]?.gen ?? 0) || tname(a[0]).localeCompare(tname(b[0])));
+  const colors = Object.entries(parsed.couleurs).sort((a, b) => byName(a[0], b[0]));
   const tag = parsed.manual ? '<span class="tag faire">corrigé à la main</span>' : any ? `<span class="muted small">${pend.length} capture${pend.length > 1 ? 's' : ''}</span>` : '';
   const montures = sc.edit
     ? editForm(colors)
