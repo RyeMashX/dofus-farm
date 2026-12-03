@@ -39,11 +39,12 @@ function movedBand(enc, band) {
 // Fige l'enclos à l'instant `at` (fin ou annulation d'un lot) : les jauges gardent ce qu'il en reste
 function freezeGauges(enc, at) { settle(enc, at); enc.sim.doneAt = null; delete enc.active; invalidate(enc); }
 // Verse ce qu'il faut pour l'étape `step` (les jauges déjà remplies au-delà ne sont pas vidées)
-function pourStep(enc, step, at) {
+// `real` : points réellement versés par jauge, saisis dans la tâche (sinon la proposition de l'outil)
+function pourStep(enc, step, at, real) {
   const needs = stepNeeds(enc, enc.lot.band, step, at);
   // on verse des carburants entiers (multiples de 2 000) : la jauge reçoit ce qui est réellement versé
   for (const n of needs) if (n.g !== 'XP') {
-    const poured = compose(n.pour).reduce((t, c) => t + c.pts, 0);
+    const poured = real?.[n.g] ?? compose(n.pour).reduce((t, c) => t + c.pts, 0);
     enc.sim.g[n.g] = (enc.sim.g[n.g] || 0) + poured;
   }
   enc.sim.doneAt = null; delete enc.active; invalidate(enc);
@@ -87,7 +88,8 @@ export function act(state, type, p = {}, now = Date.now()) {
       enc.sim = { t: now, g: { ...left }, lo: { s: b.lo, E: 0, M: 0, A: 0 }, hi: { s: b.hi, E: 0, M: 0, A: 0 }, doneAt: null };
       enc.lot.serStart = [b.lo, b.hi];
       delete enc.g; invalidate(enc);
-      pourStep(enc, 1, now);
+      pourStep(enc, 1, now, p.poured);
+      if (p.poured?.XP != null) enc.xpGauge = Math.min(200000, (enc.xpGauge || 0) + p.poured.XP);
       log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
       break;
     }
@@ -102,8 +104,9 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (lot.step < 3) {
         settle(enc, at);
         lot.step++; lot.stepStart = at; delete lot.xpFrom;
-        pourStep(enc, lot.step, at);
-        if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
+        pourStep(enc, lot.step, at, p.poured);
+        if (p.poured?.XP != null) enc.xpGauge = Math.min(200000, (enc.xpGauge || 0) + p.poured.XP);
+        else if (lot.step === 3) enc.xpGauge = xpRefill(enc.xpGauge, s.settings.xpFuel).after;
         log(s, at, `Enclos ${p.n} : étape ${lot.step}`);
       } else {
         settle(enc, at);

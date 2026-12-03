@@ -354,3 +354,19 @@ test('étape 2 : un surplus de Sérénité ne bloque pas un bord estimé, mais b
   assert.deepEqual(lotProgress(e, at, set).ser, [10, 2009]);
   assert.match(stepStatus(e, at, set).blocked, /hors de sa plage/);
 });
+
+test('Fait avec carburants saisis : la jauge reçoit ce qui a vraiment été versé', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { checkpoint } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 2, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 2, ids: [1], poured: { E: 8000, XP: 0 } }, t0);
+  assert.equal(checkpoint(s.enclos[0]).g.E, 8000);
+  s.enclos[0].xpGauge = 45230;
+  s = act(s, 'setStep', { n: 1, step: 2 }, t0);
+  s = act(s, 'advance', { n: 1, at: t0 + 1000, poured: { A: 20000, XP: 30000 } }, t0 + 1000);
+  assert.equal(s.enclos[0].lot.step, 3);
+  assert.equal(checkpoint(s.enclos[0]).g.A, 20000);
+  assert.equal(s.enclos[0].xpGauge, 75230);
+});
