@@ -11,8 +11,8 @@ Page : `index.html` (modules ES, aucun build). Hébergée sur GitHub Pages. Donn
 - **Lignées** : cibles en cours (types pas encore créés dans l'horizon) et, pour chacune, l'arbre des croisements jusqu'aux montures disponibles.
 - **Scan** : lit le panneau de filtres du jeu (partage de la fenêtre Dofus ou capture collée) avec un plan guidé : réserve de l'étable (12 captures : Fertile + Non féconde, sexe, bande), complet (+ fécondes, stériles, chaque enclos), ou un enclos. Contrôle les filtres lus (sérénité, sexe, totaux), compare avec l'outil puis aligne l'outil sur le jeu. Lecture du texte par Tesseract.js, embarqué dans `vendor/` (rien n'est envoyé hors du navigateur).
 - **Capture** : gen 1 à capturer par couleur et par sexe ; saisie manuelle de secours par bande de sérénité.
-- **Fécondation** : accouplements à faire, probabilité, Optimakina ou non ; saisie du bébé obtenu.
-- **Recyclage** : clonages utiles, stériles, extraction, compteurs.
+- **Accouplement** : accouplements à faire, probabilité, Optimakina ou non ; saisie du bébé obtenu.
+- **Clonage** : clonages utiles, stériles en trop à extraire, compteurs.
 - **Collection** : types créés par génération (succès).
 
 ## Stratégie codée
