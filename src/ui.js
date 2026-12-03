@@ -255,12 +255,14 @@ function lotView(e, c) {
   const B = i => 'B' + (i + 1);
   const [f0, f1] = pr.serStart, [slo, shi] = pr.ser, [tlo, thi] = pr.serTarget;
   const moving = st.step === 2, arrived = st.step === 3 || (moving && !pr.serMoving);
-  // sérénité réelle : la plus basse du groupe s'il faut monter, la plus haute s'il faut descendre
-  const which = pr.serDir > 0 ? 'lo' : 'hi', serEd = ui.open === 'ser' + e.n;
-  const serForm = serEd ? `<div class="form row small"><label>Sérénité ${which === 'lo' ? 'minimum' : 'maximum'} du groupe <input class="num" type="number" min="-5000" max="5000" id="serv" value="${which === 'lo' ? slo : shi}"></label><button class="small primary" data-act="setSer" data-n="${e.n}" data-which="${which}">Enregistrer</button></div>` : '';
+  // sérénité réelle du groupe, relevée en jeu : la plus basse et la plus haute (un champ vide garde l'estimation)
+  const serEd = ui.open === 'ser' + e.n, kn = e.lot.serKnown || {};
+  const serInp = (id, lab, val, known) => `<label class="serf"><span>${lab}</span><input class="num" type="number" min="-5000" max="5000" id="${id}" value="${known ? val : ''}" placeholder="${val}"><em>${known ? 'saisie' : 'estimée'}</em></label>`;
+  const serForm = serEd ? `<div class="form serform"><p class="note">Sérénité relevée en jeu sur les montures du groupe. Un champ vide garde l'estimation.</p>
+    <div class="serf-r">${serInp('serlo', 'La plus basse', slo, kn.lo)}${serInp('serhi', 'La plus haute', shi, kn.hi)}<button class="small primary" data-act="setSer" data-n="${e.n}">Enregistrer</button></div></div>` : '';
   const lane = (g, lo, hi, row) => `<i class="sl-z" style="left:${X(lo)};width:${W(lo, hi)};top:${row * 33.3}%;background:${GAUGES[g].color}"><span>${GSVG[g]}</span></i>`;
   const serHead = moving && !arrived ? `<b>${B(pr.bandFrom)} → ${B(pr.bandTo)}</b><span class="muted">${fmtInt(pr.shiftDone)} / ${fmtInt(pr.shift)}</span>`
-    : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>${e.lot.serKnown ? '' : '<span class="est" title="Bornes de la bande, pas la sérénité réelle du groupe : clique le crayon pour la saisir">estimée</span>'}`;
+    : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>${kn.lo && kn.hi ? '' : `<span class="est" title="${kn.lo || kn.hi ? 'Un seul bord saisi, l\'autre vient de la bande' : 'Bornes de la bande, pas la sérénité réelle du groupe'} : clique le crayon pour saisir">${kn.lo || kn.hi ? 'en partie estimée' : 'estimée'}</span>`}`;
   const serene = `<div class="blk"><div class="blk-h"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span><span class="spacer"></span>${serHead}${st.step <= 2 ? `<button class="eg-e" data-act="toggle" data-k="ser${e.n}" title="Saisir la sérénité réelle du groupe">${ICO_EDIT}</button>` : ''}</div>${serForm}
     <div class="sl-ax">${lane('E', -5000, -1, 0)}${lane('M', -2000, 2000, 1)}${lane('A', 0, 5000, 2)}
       ${moving ? `<i class="sl-from" style="left:${X(f0)};width:${W(f0, f1)}"></i><i class="sl-to" style="left:${X(tlo)};width:${W(tlo, thi)}"></i>` : ''}
@@ -746,7 +748,7 @@ const NET_SHORT = { universel: 'Universel', multi: 'Multi', renf: 'Renforcé', m
 // ---- Réglages : général, puis la chaîne de calcul en 4 étapes ---------------------------------
 // Chaque champ s'enregistre dès qu'il change (data-set = chemin du réglage). Un champ vidé reprend la valeur calculée.
 const setInp = (path, value, ph, cls = '', kind = 'num') => `<input class="num ${cls}" type="number" min="0" data-set="${path}" data-kind="${kind}" value="${value ?? ''}" placeholder="${ph ?? ''}">`;
-const infoBtn = k => `<button class="info${ui.open === k ? ' on' : ''}" data-act="toggle" data-k="${k}" title="Comment c'est calculé">i</button>`;
+const infoBtn = k => `<button class="ibtn${ui.open === k ? ' on' : ''}" data-act="toggle" data-k="${k}" title="Comment c'est calculé">i</button>`;
 const infoBox = (k, html) => ui.open === k ? `<div class="infobox">${html}</div>` : '';
 const FUEL_SHORT = { extrait: 'Extrait', philtre: 'Philtre', potion: 'Potion', elixir: 'Élixir' };
 const FUEL_ORDER = ['extrait', 'philtre', 'potion', 'elixir'];
@@ -912,7 +914,11 @@ function onClick(ev) {
     case 'toggleGauge': run('toggleGauge', { n, g: t.dataset.g }); break;
     case 'lotRemove': run('lotRemove', { n, type: t.dataset.type, sex: t.dataset.sex }); break;
     case 'lotAdd': run('lotAdd', { n, type: t.dataset.type, sex: t.dataset.sex, band: t.dataset.band === '' ? null : +t.dataset.band }); break;
-    case 'setSer': run('setSer', { n, which: t.dataset.which, value: +$('#serv').value }); ui.open = null; render(); done(`Enclos ${n} : sérénité enregistrée`); break;
+    case 'setSer': {
+      const rd = id => { const x = $(id).value; return x === '' ? null : +x; }, lo = rd('#serlo'), hi = rd('#serhi');
+      if (lo == null && hi == null) { ui.open = null; render(); break; }
+      run('setSer', { n, lo, hi }); ui.open = null; render(); done(`Enclos ${n} : sérénité enregistrée`); break;
+    }
     case 'setGauge': {
       const g = t.dataset.g, value = +$('#gv').value;
       if (g === 'XP') run('setXpGauge', { n, value }); else run('setGauge', { n, g, value });

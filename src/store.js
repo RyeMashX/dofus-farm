@@ -170,17 +170,19 @@ export function act(state, type, p = {}, now = Date.now()) {
       break;
     }
     case 'setSer': {
+      // bords relevés en jeu (p.lo et/ou p.hi ; ancien format : p.which + p.value). La valeur lue prime sur la bande.
       if (!enc.lot) break;
       settle(enc, now);
       const sim = enc.sim, s0 = enc.lot.serStart || [BANDS[enc.lot.band].lo, BANDS[enc.lot.band].hi];
-      const d = sim.lo.s - s0[0], v = Math.max(-5000, Math.min(5000, Math.round(p.value)));
-      // la valeur lue en jeu prime sur la bande estimée : si elle sort de l'intervalle, l'autre bord suit
-      if (p.which === 'lo') { sim.lo.s = v; if (sim.hi.s < v) sim.hi.s = v; }
-      else { sim.hi.s = v; if (sim.lo.s > v) sim.lo.s = v; }
+      const d = sim.lo.s - s0[0], cl = x => Math.max(-5000, Math.min(5000, Math.round(x)));
+      let lo = p.lo ?? (p.which === 'lo' ? p.value : null), hi = p.hi ?? (p.which === 'hi' ? p.value : null);
+      if (lo != null && hi != null && lo > hi) [lo, hi] = [hi, lo];
+      const kn = (enc.lot.serKnown ||= {});
+      if (lo != null) { sim.lo.s = cl(lo); if (sim.hi.s < sim.lo.s) sim.hi.s = sim.lo.s; kn.lo = true; }
+      if (hi != null) { sim.hi.s = cl(hi); if (sim.lo.s > sim.hi.s) sim.lo.s = sim.hi.s; kn.hi = true; }
       enc.lot.serStart = [sim.lo.s - d, sim.hi.s - d];
-      (enc.lot.serKnown ||= {})[p.which] = true;
       sim.doneAt = null; invalidate(enc);
-      log(s, now, `Enclos ${p.n} : sérénité ${p.which === 'lo' ? 'la plus basse' : 'la plus haute'} à ${v}`);
+      log(s, now, `Enclos ${p.n} : sérénité ${[lo != null ? `la plus basse ${cl(lo)}` : '', hi != null ? `la plus haute ${cl(hi)}` : ''].filter(Boolean).join(', ')}`);
       break;
     }
     case 'setGauge': {

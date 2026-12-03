@@ -304,6 +304,7 @@ function blockReason(enc, sim, goal) {
     if (!(sim.g[g] > 0)) return `jauge ${label} vide`;
     const lacking = FERT_MAX - Math.min(sim.lo[g], sim.hi[g]);
     if ([sim.lo, sim.hi].some(e => !inZone(g, e.s))) return `${label} : montures hors de sa plage`;
+    if (sim.g[g] >= lacking) continue;                          // assez de carburant : ce n'est pas elle qui bloque
     return `jauge ${label} insuffisante : il manque ${Math.round(lacking - sim.g[g]).toLocaleString('fr-FR')}`;
   }
   if (goal.shift) {
