@@ -210,15 +210,19 @@ function mateForm(a, b, target, opti) {
   const kids = childrenOf(a.type, b.type);
   const maxGen = Math.max(TYPES[a.type].gen, TYPES[b.type].gen) + 1;
   const sp = TYPES[a.type].sp;
-  const babyRow = (n) => `<div class="row small"><span>Bébé ${n} :</span>
-      <select id="bt${n}">${n === 2 ? '<option value="">aucun</option>' : ''}${kids.map(k => `<option value="${k}">${tname(k)} (cible)</option>`).join('')}<optgroup label="Autre">${typeOptions(sp, maxGen, n === 1 && !kids.length ? target : null)}</optgroup></select>
-      <select id="bs${n}"><option value="M">♂</option><option value="F">♀</option></select>
-      <select id="bb${n}">${bandOptions(null)}</select></div>`;
-  return `<div class="form" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
-    ${babyRow(1)}${babyRow(2)}
-    <div class="row small"><label><input type="checkbox" id="bopti" ${opti ? 'checked' : ''}> Optimakina utilisée</label>
-    <span class="muted">Bébé 2 seulement avec la capacité Reproducteur.</span></div>
-    <div class="row"><button class="primary small" data-act="mate">Valider</button></div></div>`;
+  const first = kids[0] ?? target;
+  const babyCard = n => {
+    const def = n === 1 ? first : '';
+    return `<div class="baby${def ? '' : ' empty'}">
+      <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? '<span class="baby-hint">avec Reproducteur</span>' : ''}</div>
+      <select id="bt${n}" class="baby-type">${n === 2 ? '<option value="">Aucun</option>' : ''}${kids.map(k => `<option value="${k}">${tname(k)} · cible</option>`).join('')}<optgroup label="Autre">${typeOptions(sp, maxGen, n === 1 && !kids.length ? target : null)}</optgroup></select>
+      <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === 'M' ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
+        <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
+  };
+  return `<div class="form mate" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
+    <div class="babies">${babyCard(1)}${babyCard(2)}</div>
+    <div class="mate-foot"><label class="optk"><input type="checkbox" id="bopti" ${opti ? 'checked' : ''}><span>Optimakina utilisée</span></label>
+      <span class="spacer"></span><button class="primary" data-act="mate">Valider la naissance</button></div></div>`;
 }
 
 // ---- Onglet Enclos ------------------------------------------------------------------------
@@ -921,7 +925,7 @@ function onClick(ev) {
       for (const i of [1, 2]) {
         const type = f.querySelector('#bt' + i).value; if (!type) continue;
         const band = f.querySelector('#bb' + i).value;
-        babies.push({ type, sex: f.querySelector('#bs' + i).value, band: band === '' ? null : +band });
+        babies.push({ type, sex: f.querySelector(`input[name=bs${i}]:checked`).value, band: band === '' ? null : +band });
       }
       if (babies.some(b => b.band == null) && !confirm('Sérénité du bébé non renseignée : il ne pourra pas être placé dans un lot tant qu\'elle manque. Continuer ?')) return;
       ui.open = null; ui.freeA = ui.freeB = null;
@@ -1022,6 +1026,12 @@ function onClick(ev) {
 }
 function onChange(ev) {
   if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
+  // naissance : l'image du bébé suit le type choisi
+  if (ev.target.classList.contains('baby-type')) {
+    const card = ev.target.closest('.baby'), k = ev.target.value;
+    card.classList.toggle('empty', !k);
+    card.querySelector('.baby-ic').innerHTML = k ? ico(k) : '<span class="ico"></span>';
+  }
   // Réglages : enregistrement immédiat du champ (vide = retour à la valeur calculée)
   const ds = ev.target.dataset;
   if (ds.set) {
