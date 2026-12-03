@@ -215,8 +215,23 @@ function goalMet(sim, goal) {
   if (goal.shift) { const v = sim[goal.shift.ext].s; if (goal.shift.dir > 0 ? v < goal.shift.to : v > goal.shift.to) return false; }
   return true;
 }
+// Étape 2, sérénité non relevée en jeu : les bords du groupe sont ceux de la bande, une estimation.
+// Un surplus de Sérénité (jauge un peu trop remplie) pousserait ce bord estimé hors de la Maturité et
+// bloquerait tout le lot pour quelques points. Tant que ce bord n'a pas été saisi, on suppose qu'il
+// s'arrête à la limite de la Maturité. Une valeur saisie (setSer) est prise telle quelle.
+export function serCap(enc) {
+  const lot = enc.lot; if (!lot || lot.step !== 2) return null;
+  const up = BANDS[lot.band].sign < 0, ext = up ? 'hi' : 'lo';
+  if (lot.serKnown?.[ext]) return null;
+  return { up, lim: up ? ZONES.M[1] : ZONES.M[0] };
+}
+function applyCap(sim, cap) {
+  if (!cap) return;
+  if (cap.up) { if (sim.hi.s > cap.lim) sim.hi.s = Math.max(cap.lim, sim.lo.s); }
+  else if (sim.lo.s < cap.lim) sim.lo.s = Math.min(cap.lim, sim.hi.s);
+}
 // Avance la simulation de n paliers. Renvoie false si plus rien ne bouge.
-function tickN(sim, act, n, goal, t0) {
+function tickN(sim, act, n, goal, cap) {
   for (let i = 0; i < n; i++) {
     let moved = false;
     for (const k of act) {
@@ -225,7 +240,7 @@ function tickN(sim, act, n, goal, t0) {
       if (k in ZONES && sim.lo[k] >= FERT_MAX && sim.hi[k] >= FERT_MAX) continue;
       const r = XP_TIERS.find(([f]) => v > f)[1], c = Math.min(TICK * r, v);
       sim.g[k] = v - c; moved = true;
-      if (k === 'S+' || k === 'S-') { const d = k === 'S+' ? c : -c; for (const e of [sim.lo, sim.hi]) e.s = Math.max(-5000, Math.min(5000, e.s + d)); }
+      if (k === 'S+' || k === 'S-') { const d = k === 'S+' ? c : -c; for (const e of [sim.lo, sim.hi]) e.s = Math.max(-5000, Math.min(5000, e.s + d)); applyCap(sim, cap); }
       else for (const e of [sim.lo, sim.hi]) if (inZone(k, e.s)) e[k] = Math.min(FERT_MAX, e[k] + c);
     }
     sim.t += TICK * 1000;
@@ -251,12 +266,13 @@ const SIMC = new WeakMap();
 export function simulate(enc, now) {
   const key = Math.floor(now / 10000);
   const c = SIMC.get(enc); if (c && c.key === key) return c.sim;
-  const cp = checkpoint(enc), sim = cloneSim(cp);
+  const cp = checkpoint(enc), sim = cloneSim(cp), cap = serCap(enc);
   if (enc.lot) {
+    applyCap(sim, cap);
     const goal = stepGoal(enc.lot.band, enc.lot.step);
     if (sim.doneAt == null && goalMet(sim, goal)) sim.doneAt = sim.t;
     const n = Math.max(0, Math.floor((now - sim.t) / (TICK * 1000)));
-    if (!tickN(sim, activeGauges(enc), n, goal)) sim.t = cp.t + n * TICK * 1000;
+    if (!tickN(sim, activeGauges(enc), n, goal, cap)) sim.t = cp.t + n * TICK * 1000;
   } else sim.t = now;
   SIMC.set(enc, { key, sim });
   return sim;
@@ -271,10 +287,10 @@ export function settle(enc, now) {
 export const invalidate = enc => SIMC.delete(enc);
 // Quand l'objectif de l'étape sera atteint, en gardant les jauges actives telles quelles
 function forecast(enc, sim, goal) {
-  const f = cloneSim(sim), act = activeGauges(enc);
+  const f = cloneSim(sim), act = activeGauges(enc), cap = serCap(enc);
   for (let guard = 0; guard < 40000; guard += 200) {
     if (f.doneAt != null) return { at: f.doneAt };
-    if (!tickN(f, act, 200, goal)) return f.doneAt != null ? { at: f.doneAt } : { at: null };
+    if (!tickN(f, act, 200, goal, cap)) return f.doneAt != null ? { at: f.doneAt } : { at: null };
   }
   return { at: null };
 }

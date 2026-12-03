@@ -178,6 +178,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (p.which === 'lo') { sim.lo.s = v; if (sim.hi.s < v) sim.hi.s = v; }
       else { sim.hi.s = v; if (sim.lo.s > v) sim.lo.s = v; }
       enc.lot.serStart = [sim.lo.s - d, sim.hi.s - d];
+      (enc.lot.serKnown ||= {})[p.which] = true;
       sim.doneAt = null; invalidate(enc);
       log(s, now, `Enclos ${p.n} : sérénité ${p.which === 'lo' ? 'la plus basse' : 'la plus haute'} à ${v}`);
       break;

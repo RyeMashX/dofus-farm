@@ -330,3 +330,27 @@ test('une jauge ne baisse plus quand toutes les montures sont au maximum', async
   assert.equal(gaugeNow(s.enclos[0], 'A', t0 + 20000e3), 10000);
   assert.equal(gaugeNow(s.enclos[0], 'A', t0 + 40000e3), 10000);    // montures à 20 000 : la jauge ne bouge plus
 });
+
+test('étape 2 : un surplus de Sérénité ne bloque pas un bord estimé, mais bloque un bord relevé', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepStatus, lotProgress } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 1, 8);
+  const run = known => {
+    let s = newState();
+    s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 2, loc: 0, xp: 0, level: 1 });
+    s = act(s, 'startLot', { n: 1, band: 2, ids: [1] }, t0);         // B3 : -2 000 à -1
+    s = act(s, 'setStep', { n: 1, step: 2 }, t0);
+    if (known) s = act(s, 'setSer', { n: 1, which: 'hi', value: -1 }, t0);
+    s = act(s, 'setGauge', { n: 1, g: 'S+', value: 2010 }, t0);       // 10 points de trop
+    s = act(s, 'setGauge', { n: 1, g: 'M', value: 40000 }, t0);
+    return [s.enclos[0], s.settings];
+  };
+  let [e, set] = run(false);
+  const at = t0 + 30000e3;
+  assert.deepEqual(lotProgress(e, at, set).ser, [10, 2000]);
+  assert.equal(stepStatus(e, at, set).blocked ?? null, null);
+  assert.ok(stepStatus(e, at, set).fertDone);
+  [e, set] = run(true);
+  assert.deepEqual(lotProgress(e, at, set).ser, [10, 2009]);
+  assert.match(stepStatus(e, at, set).blocked, /hors de sa plage/);
+});

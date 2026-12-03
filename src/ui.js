@@ -260,7 +260,7 @@ function lotView(e, c) {
   const serForm = serEd ? `<div class="form row small"><label>Sérénité ${which === 'lo' ? 'minimum' : 'maximum'} du groupe <input class="num" type="number" min="-5000" max="5000" id="serv" value="${which === 'lo' ? slo : shi}"></label><button class="small primary" data-act="setSer" data-n="${e.n}" data-which="${which}">Enregistrer</button></div>` : '';
   const lane = (g, lo, hi, row) => `<i class="sl-z" style="left:${X(lo)};width:${W(lo, hi)};top:${row * 33.3}%;background:${GAUGES[g].color}"><span>${GSVG[g]}</span></i>`;
   const serHead = moving && !arrived ? `<b>${B(pr.bandFrom)} → ${B(pr.bandTo)}</b><span class="muted">${fmtInt(pr.shiftDone)} / ${fmtInt(pr.shift)}</span>`
-    : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>`;
+    : `<b>${B(arrived ? pr.bandTo : pr.bandFrom)}</b><span class="muted">${fmtInt(slo)} à ${fmtInt(shi)}</span>${e.lot.serKnown ? '' : '<span class="est" title="Bornes de la bande, pas la sérénité réelle du groupe : clique le crayon pour la saisir">estimée</span>'}`;
   const serene = `<div class="blk"><div class="blk-h"><span class="g S" title="Sérénité">±</span><span class="bl-n">Sérénité</span><span class="spacer"></span>${serHead}${st.step <= 2 ? `<button class="eg-e" data-act="toggle" data-k="ser${e.n}" title="Saisir la sérénité réelle du groupe">${ICO_EDIT}</button>` : ''}</div>${serForm}
     <div class="sl-ax">${lane('E', -5000, -1, 0)}${lane('M', -2000, 2000, 1)}${lane('A', 0, 5000, 2)}
       ${moving ? `<i class="sl-from" style="left:${X(f0)};width:${W(f0, f1)}"></i><i class="sl-to" style="left:${X(tlo)};width:${W(tlo, thi)}"></i>` : ''}
