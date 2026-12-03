@@ -929,7 +929,14 @@ function render() {
   const c = context(now);
   const main = $('#main');
   const scroll = (root.scrollingElement || document.documentElement).scrollTop;
+  // Les sections repliables gardent leur état d'un rendu à l'autre (le rafraîchissement auto les refermait)
+  const detKeys = () => { const seen = {}; return [...main.querySelectorAll('details')].map(d => {
+    const k = ui.view + '|' + (d.querySelector('summary')?.textContent || '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 80);
+    seen[k] = (seen[k] || 0) + 1; return [d, k + '|' + seen[k]]; }); };
+  const det = (ui.det ||= {});
+  for (const [d, k] of detKeys()) det[k] = d.open;
   main.innerHTML = VIEWS[ui.view](c);
+  for (const [d, k] of detKeys()) if (k in det) d.open = det[k];
   (root.scrollingElement || document.documentElement).scrollTop = scroll;
   root.body.className = 'view-' + ui.view + (root !== document ? ' pip' : '');
   const readyN = c.encs.filter(e => e.lot && (c.status[e.n].fertDone || c.status[e.n].blocked)).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0) + (c.clones.length ? 1 : 0);
