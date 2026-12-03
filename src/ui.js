@@ -164,6 +164,11 @@ function viewTaches(c) {
       ${c.pr.couples.slice(0, 3).map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}
       ${c.pr.couples.length > 3 ? `<div class="row"><button class="link" data-act="goto" data-view="fecondation">Voir les ${c.pr.couples.length} accouplements</button></div>` : ''}</div>`);
   }
+  // Montures utiles au plan mais sans sérénité : elles ne peuvent entrer dans aucun lot
+  const noBand = unknownBand(c);
+  if (noBand.length) out.push(`<div class="card"><div class="title"><h2>Sérénité à renseigner</h2><span class="badge acc">${noBand.length}</span></div>
+    <p class="note">Utiles au plan, mais sans sérénité connue : l'outil ne peut pas les placer dans un enclos.</p>
+    ${noBand.map(m => `<div class="nb-r">${mtag(m.type, sexIcon(m.sex))}<span class="spacer"></span><select id="nb${m.id}">${bandOptions(null)}</select><button class="small primary" data-act="setBand" data-id="${m.id}">OK</button></div>`).join('')}</div>`);
   for (const l of c.lots) out.push(lotCard(l, c));
   if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages à faire</h2><span class="badge ok">${c.clones.length}</span></div>
     ${groupClones(c.clones).slice(0, 4).map(cloneRow).join('')}
@@ -182,6 +187,7 @@ function readPoured(card) {
   for (const i of ins) out[i.dataset.pour] = (out[i.dataset.pour] || 0) + Math.max(0, Math.round(+i.value || 0)) * +i.dataset.pts;
   return out;
 }
+const unknownBand = c => S.mounts.filter(m => m.state === 'fertile' && !m.loc && m.band == null && TYPES[m.type]?.sp === c.plan.sp && (c.plan.allocated[m.type] || 0) > 0);
 function stepCard(e, c) {
   const st = c.status[e.n], lot = e.lot, steps = lotSteps(lot.band);
   const late = (c.now - st.readyAt) / 1000;
@@ -939,7 +945,7 @@ function render() {
   for (const [d, k] of detKeys()) if (k in det) d.open = det[k];
   (root.scrollingElement || document.documentElement).scrollTop = scroll;
   root.body.className = 'view-' + ui.view + (root !== document ? ' pip' : '');
-  const readyN = c.encs.filter(e => e.lot && (c.status[e.n].fertDone || c.status[e.n].blocked)).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0) + (c.clones.length ? 1 : 0);
+  const readyN = c.encs.filter(e => e.lot && (c.status[e.n].fertDone || c.status[e.n].blocked)).length + c.lots.filter(l => l.band != null).length + (c.pr.couples.length ? 1 : 0) + (c.clones.length ? 1 : 0) + (unknownBand(c).length ? 1 : 0);
   for (const b of root.querySelectorAll('#tabs button')) {
     b.classList.toggle('on', b.dataset.view === ui.view);
     if (b.dataset.view === 'taches') b.innerHTML = 'Tâches' + (readyN ? `<span class="cnt">${readyN}</span>` : '');
@@ -978,6 +984,7 @@ function onClick(ev) {
   switch (a) {
     case 'goto': ui.view = t.dataset.view; ui.open = null; render(); break;
     case 'toggle': ui.open = ui.open === t.dataset.k ? null : t.dataset.k; render(); break;
+    case 'setBand': { const b = $('#nb' + t.dataset.id).value; if (b === '') break; run('editMount', { id: +t.dataset.id, patch: { band: +b } }); done('Sérénité enregistrée'); break; }
     case 'pourEdit': ui.pourEdit = ui.pourEdit === t.dataset.k ? null : t.dataset.k; render(); break;
     case 'advance': {
       const lvl = +($('#lvl' + n)?.value || 0) || undefined, poured = readPoured(t.closest('.card'));
