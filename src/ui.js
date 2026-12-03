@@ -130,7 +130,7 @@ function viewTaches(c) {
   }
   for (const l of c.lots) out.push(lotCard(l, c));
   if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages utiles</h2><span class="badge info">${c.clones.length}</span></div>
-    <p class="note">Des montures stériles peuvent redevenir utiles par clonage.</p><button class="link" data-act="goto" data-view="recyclage">Ouvrir Recyclage</button></div>`);
+    <p class="note">Des montures stériles peuvent redevenir utiles par clonage.</p><button class="link" data-act="goto" data-view="recyclage">Ouvrir Clonage</button></div>`);
   const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone && c.status[e.n].readyAt != null).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
   if (busy.length) out.push(echeances(busy, c));
   if (!out.length) out.push(`<div class="card"><h2>Rien à faire pour l'instant</h2><p class="note">Commence par saisir des captures dans l'onglet Capture.</p></div>`);
@@ -607,7 +607,7 @@ function viewLignees(c) {
     if (n.feconde) tags.push(`<span class="badge ok">${n.feconde} féconde${n.feconde > 1 ? 's' : ''}</span>`);
     if (n.lot) tags.push(`<span class="badge info">${n.lot} en enclos</span>`);
     if (n.etable) tags.push(`<span class="badge">${n.etable} en étable</span>`);
-    if (n.sterile && p.recycle) tags.push(`<span class="badge" title="Stériles à recycler par clonage (un clone pour deux stériles)">${n.sterile} stérile${n.sterile > 1 ? 's' : ''}</span>`);
+    if (n.sterile && p.recycle) tags.push(`<span class="badge" title="Stériles à cloner (un clone pour deux stériles)">${n.sterile} stérile${n.sterile > 1 ? 's' : ''}</span>`);
     if (n.jobs > 1e-6) tags.push(`<span class="badge acc" title="≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} accouplements prévus pour ${Math.ceil(n.jobs - 1e-6)} naissance(s), réussite estimée ${pct(p.pStd(n.k))}">à naître : ${Math.ceil(n.jobs - 1e-6)}</span>`);
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
     const line = `<span class="node">${mtag(n.k, `<span class="muted small">gen ${t.gen}</span>`)}${tags.join('')}</span>`;
@@ -678,7 +678,7 @@ const missingPrices = () => {
 };
 const pricesMissing = () => missingPrices().length > 0;
 
-// ---- Onglet Fécondation ------------------------------------------------------------------
+// ---- Onglet Accouplement ------------------------------------------------------------------
 function viewFecondation(c) {
   const { couples, idle } = c.pr;
   const list = couples.length
@@ -700,7 +700,7 @@ function freeMateForm() {
     ${ma && mb && ui.freeA ? mateForm(ma, mb, childrenOf(ma.type, mb.type)[0], false) : ''}</div>`;
 }
 
-// ---- Onglet Recyclage ----------------------------------------------------------------------
+// ---- Onglet Clonage (et extraction des stériles en trop) ----------------------------------------------------------------------
 function viewRecyclage(c) {
   const sug = c.clones.length ? `<div class="card"><h2>Clonages conseillés</h2>
     <p class="note">Deux stériles de même génération donnent une monture fertile, l'une des deux au hasard (couleur et sexe), jauges à zéro.</p>
@@ -716,8 +716,8 @@ function viewRecyclage(c) {
   const st = S.mounts.filter(m => m.state === 'sterile');
   const groups = {};
   for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
-  const list = `<div class="card"><h2>Stériles</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>`)).join('')}</div>
-    <p class="note">Extraire : la monture disparaît contre des ressources (autant que sa génération, à partir de la gen 2).</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
+  const list = `<div class="card"><h2>Stériles · extraction</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>`)).join('')}</div>
+    <p class="note">Une stérile sert d'abord au clonage. Extraire seulement celles en trop (sans partenaire de même génération, ou dont tu n'as plus besoin) : la monture disparaît contre des ressources (autant que sa génération, à partir de la gen 2).</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
   const stats = `<div class="card"><h2>Compteurs</h2><div class="kpis">
     <div class="kpi"><div class="v">${S.stats.births}</div><div class="l">naissances (succès : 1 000)</div><div class="bar"><i style="width:${Math.min(100, S.stats.births / 10)}%"></i></div></div>
     <div class="kpi"><div class="v">${S.stats.matings ? pct(S.stats.matingsOk / S.stats.matings) : '-'}</div><div class="l">réussite des accouplements</div></div>
@@ -843,12 +843,12 @@ function stepGens(s) {
     <div class="tiles prices">${r.items.map(i => mtile(i.k, `${setInp(`priceOverride.${i.k}`, i.over ? s.priceOverride[i.k] : '', Math.round(i.calcN), 'tiny')}${resetBtn(`priceOverride.${i.k}`, i.over)}`, '', '', i.use ? '<span class="mk">avec Optimakina</span>' : 'sans Optimakina')).join('')}</div></div></details>`;
   return `<div class="card"><div class="title"><h2>3 · Prix par génération et Optimakina · ${esc(SPECIES[sp].plural)}</h2>${infoBtn('i3')}</div>
     ${infoBox('i3', `<p>Le calcul avance <b>de génération en génération</b> : pour la gen 2, on part des prix de la gen 1 (étape 1) ; on décide s'il faut une Optimakina ; cela donne le prix de la gen 2, qui sert à calculer la gen 3, et ainsi de suite. Il n'y a donc pas de boucle.</p>
-      <ul><li><b>Parents</b> : prix neuf + carburant pour les rendre féconds (étape 2). Avec le recyclage, un parent rend en moyenne un demi-clone : il ne compte que pour la moitié de son prix neuf, plus le carburant.</li>
+      <ul><li><b>Parents</b> : prix neuf + carburant pour les rendre féconds (étape 2). Avec le clonage, un parent rend en moyenne un demi-clone : il ne compte que pour la moitié de son prix neuf, plus le carburant.</li>
       <li><b>Prix sans makina</b> = coût des deux parents ÷ réussite. <b>Prix avec makina</b> = (coût des deux parents + prix de l'Optimakina) ÷ (réussite + 20 points).</li>
       <li><b>Décision</b> : on met l'Optimakina si son prix est inférieur à ce qu'elle évite : 20 points × coût de refaire la monture en cas d'échec × (1 + pénibilité). Avec une pénibilité, elle peut être retenue même si elle coûte un peu plus en kamas : c'est le prix du temps perdu à refaire.</li>
       <li><b>Réussite</b> : par défaut celle de l'étape 2 (${pc(base)}), modifiable génération par génération.</li>
       <li>Le prix retenu (en gras) devient le prix neuf de la génération ; un prix écrasé à la main est repris tel quel par les générations suivantes.</li></ul>`)}
-    <div class="row"><label class="chk"><input type="checkbox" data-set="recycle" data-kind="bool" ${s.recycle !== false ? 'checked' : ''}> Les montures sont toujours recyclées</label></div>
+    <div class="row"><label class="chk"><input type="checkbox" data-set="recycle" data-kind="bool" ${s.recycle !== false ? 'checked' : ''}> Les stériles sont toujours clonés</label></div>
     <div class="op-h5"><span></span><span>Gen</span><span>Réussite %</span><span>Prix makina</span><span>Pénib. %</span><span>Prix sans</span><span>Prix avec</span><span>Makina</span></div>
     ${T.rows.map(row).join('')}
     <p class="note">Prix : médiane des types de la génération, en kamas pour une monture neuve. Clique une ligne pour le détail par type.</p></div>`;
