@@ -68,41 +68,50 @@ function fuelItems(points, fuel, g) {
     return `<span class="fi" title="${esc(name)} · ${fmtInt(SIZES_PTS[c.size])} points">${src ? `<img alt="" loading="lazy" src="${src}">` : ''}<span class="fi-sz">${esc(c.size)}</span><b>x${c.n}</b></span>`;
   }).join('');
 }
-// Carburants réellement versés : une case par taille, préremplie avec la proposition
-const SIZE_SHORT = { Gigantesque: 'Gig.', Grand: 'Grand', Normal: 'Norm.', Petit: 'Petit', Minuscule: 'Min.' };
-// Renvoie [total affiché dans la ligne, grille de saisie placée sous la ligne]
-function fuelEditor(points, fuel, g) {
-  const by = Object.fromEntries(compose(points).map(c => [c.size, c.n]));
-  const tot = `<span class="fe-t" data-tot="${g}">${fmtInt(compose(points).reduce((t, c) => t + c.pts, 0))}</span>`;
-  const grid = `<div class="fed">${SIZES.map(([size, pts]) => {
-    const src = fuelImg(fuel, g, size), n = by[size] || 0;
-    return `<label class="fe${n ? '' : ' z'}" title="${esc(size)} ${FUEL_ART[fuel]} · ${fmtInt(pts)} points"><span class="fe-h">${src ? `<img alt="" src="${src}">` : ''}<span class="fi-sz">${SIZE_SHORT[size]}</span></span><input class="num" type="number" min="0" max="99" value="${n}" data-pour="${g}" data-pts="${pts}"></label>`;
-  }).join('')}</div>`;
-  return [tot, grid];
+// Carburants d'une ligne, ajustables sur place : ▲ ▼ par taille, + pour ajouter une autre taille.
+// Dès la première retouche, la liste est gardée dans ui.pq[clé de la carte][jauge] (elle survit aux rafraîchissements).
+const fuelName = (fuel, g, size) => `${SIZE_ART[size] ? SIZE_ART[size] + ' ' : ''}${FUEL_ART[fuel]} ${g === 'XP' ? "d'Expérience de monture" : GAUGES[g].fuel}`;
+function fuelLine(key, g, parts) {
+  const items = ui.pq?.[key]?.[g] ?? parts.flatMap(p => compose(p.pts).map(c => ({ fuel: p.fuel, size: c.size, n: c.n })));
+  const total = items.reduce((t, i) => t + i.n * SIZES_PTS[i.size], 0);
+  const img = (fuel, size) => { const src = fuelImg(fuel, g, size); return src ? `<img alt="" loading="lazy" src="${src}">` : ''; };
+  const btn = (idx, d) => `<button type="button" class="fq-b" data-act="fq" data-key="${key}" data-g="${g}" data-i="${idx}" data-d="${d}" title="${d > 0 ? 'Un de plus' : 'Un de moins'}">${d > 0 ? '▲' : '▼'}</button>`;
+  const html = items.map((i, idx) => `<span class="fi fq${i.n ? '' : ' z'}" title="${esc(fuelName(i.fuel, g, i.size))} · ${fmtInt(SIZES_PTS[i.size])} points">${img(i.fuel, i.size)}<span class="fi-sz">${esc(i.size)}</span><b>x${i.n}</b><span class="fq-a">${btn(idx, 1)}${btn(idx, -1)}</span><input type="hidden" data-pour="${g}" data-pts="${SIZES_PTS[i.size]}" data-fuel="${i.fuel}" data-size="${i.size}" value="${i.n}"></span>`).join('');
+  // tailles manquantes, pour chaque carburant déjà proposé (XP : par exemple Extrait et Philtre)
+  const fuels = [...new Set([...items.map(i => i.fuel), ...parts.map(p => p.fuel), g === 'XP' ? S.settings.xpFuel : 'extrait'])];
+  const missing = fuels.flatMap(fuel => SIZES.filter(([s]) => !items.some(i => i.fuel === fuel && i.size === s)).map(([s, pts]) => [s, pts, fuel]));
+  const open = ui.pqAdd === key + '|' + g;
+  const add = missing.length ? `<span class="fq-w"><button type="button" class="fq-add${open ? ' on' : ''}" data-act="fqAdd" data-key="${key}" data-g="${g}" title="Ajouter une autre taille">+</button>${open ? `<span class="fq-pop">${missing.map(([s, pts, fuel]) => `<button type="button" class="fi fq-o" data-act="fqPick" data-key="${key}" data-g="${g}" data-fuel="${fuel}" data-size="${s}" title="${esc(fuelName(fuel, g, s))}">${img(fuel, s)}<span class="fi-sz">${s}${fuels.length > 1 ? ` ${FUEL_ART[fuel]}` : ''}</span><span class="muted small">${fmtInt(pts)}</span></button>`).join('')}</span>` : ''}</span>` : '';
+  return { html, add, total, edited: !!ui.pq?.[key]?.[g] };
 }
-function gaugeInstr(gauge, enc, refillFrom, edit) {
+function gaugeInstr(gauge, enc, refillFrom, key) {
   const d = GAUGES[gauge.g];
   if (gauge.g === 'XP') {
     const cur = refillFrom ?? enc.xpGauge;
     const f = xpRefill(cur, S.settings.xpFuel);
-    const ed = edit && fuelEditor(f.after - cur, f.parts.at(-1)?.fuel ?? S.settings.xpFuel, 'XP');
-    const fuels = ed ? ed[0] : f.parts.map(p => fuelItems(p.pts, p.fuel, 'XP')).join('<span class="fi-p">+</span>');
-    return `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><b class="gl-v">${fmtInt(f.cap)}</b><span class="gl-f">${fuels || '<span class="muted small">déjà pleine</span>'}${cur > 0 ? `<span class="muted small gl-c" title="Valeur actuelle de la jauge XP de l'enclos">actuelle ${fmtInt(cur)}</span>` : ''}</span></div>${ed ? ed[1] : ''}`;
+    if (!key) {
+      const fuels = f.parts.map(p => fuelItems(p.pts, p.fuel, 'XP')).join('<span class="fi-p">+</span>');
+      return `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><b class="gl-v">${fmtInt(f.cap)}</b><span class="gl-f">${fuels || '<span class="muted small">déjà pleine</span>'}</span></div>`;
+    }
+    const L = fuelLine(key, 'XP', f.parts);
+    return `<div class="gl">${gChip('XP')}<span class="gl-n">XP</span><b class="gl-v" title="Ce que contiendra la jauge XP">${fmtInt(Math.round(cur) + L.total)}</b><span class="gl-f">${L.html || '<span class="muted small">déjà pleine</span>'}${L.add}${cur > 0 ? `<span class="muted small gl-c" title="Valeur actuelle de la jauge XP de l'enclos">actuelle ${fmtInt(Math.round(cur))}</span>` : ''}</span></div>`;
   }
   // remplir jusqu'à `dose` ; la jauge contient déjà `have`, il faut verser `pour`
   const have = gauge.have || 0, pour = gauge.pour ?? gauge.dose;
-  const ed = edit && fuelEditor(pour, 'extrait', gauge.g);
+  const L = key ? fuelLine(key, gauge.g, pour > 0 ? [{ fuel: 'extrait', pts: pour }] : []) : null;
+  const poured = L ? L.total : pour > 0 ? compose(pour).reduce((t, x) => t + x.pts, 0) : 0;
   // les carburants vont par 2 000 : on affiche ce que la jauge contiendra vraiment, et le besoin s'il est plus bas
-  const after = pour > 0 ? Math.round(have) + compose(pour).reduce((t, x) => t + x.pts, 0) : gauge.dose;
-  const need = after > Math.round(gauge.dose) + 1 ? `<span class="muted small gl-need" title="Les carburants vont par 2 000 : on arrondit au-dessus">besoin ${fmtInt(gauge.dose)}</span>` : '';
-  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(after)}</b><span class="gl-f">${need}${ed ? ed[0] : pour > 0 ? fuelItems(pour, 'extrait', gauge.g) : '<span class="muted small">déjà assez</span>'}${have > 0 ? `<span class="muted small gl-c" title="Ce qui reste dans la jauge de l'enclos">actuelle ${fmtInt(Math.round(have))}</span>` : ''}</span></div>${ed ? ed[1] : ''}`;
+  const after = poured > 0 || L?.edited ? Math.round(have) + poured : gauge.dose;
+  const need = after !== Math.round(gauge.dose) && Math.abs(after - gauge.dose) > 1 ? `<span class="muted small gl-need${after < gauge.dose ? ' low' : ''}" title="Les carburants vont par 2 000 : on arrondit au-dessus">besoin ${fmtInt(gauge.dose)}</span>` : '';
+  const items = L ? L.html : pour > 0 ? fuelItems(pour, 'extrait', gauge.g) : '';
+  return `<div class="gl">${gChip(gauge.g)}<span class="gl-n">${esc(d.label)}</span><b class="gl-v">${fmtInt(after)}</b><span class="gl-f">${need}${items || '<span class="muted small">déjà assez</span>'}${L ? L.add : ''}${have > 0 ? `<span class="muted small gl-c" title="Ce qui reste dans la jauge de l'enclos">actuelle ${fmtInt(Math.round(have))}</span>` : ''}</span></div>`;
 }
-function stepInstr(enc, fromStep, toStep, refillFrom, edit) {
+function stepInstr(enc, fromStep, toStep, refillFrom, key) {
   const band = enc.lot ? enc.lot.band : toStep.band;
   const needs = Object.fromEntries(stepNeeds(enc, band, toStep.n, Date.now()).map(n => [n.g, n]));
   const want = toStep.gauges.map(g => g.g);
   const off = fromStep ? activeSet(enc).filter(g => !want.includes(g)).map(g => gChip(g)).join('') : '';
-  const on = toStep.gauges.map(g => gaugeInstr(g.g === 'XP' ? g : { ...g, ...needs[g.g] }, enc, refillFrom, edit)).join('');
+  const on = toStep.gauges.map(g => gaugeInstr(g.g === 'XP' ? g : { ...g, ...needs[g.g] }, enc, refillFrom, key)).join('');
   return `<div class="instr">${off ? `<div class="off">Désactive ${off}puis active :</div>` : '<div class="off">Active :</div>'}${on}</div>`;
 }
 const filterHint = band => `<span class="flt-s"><span class="muted">Dans l'étable, filtre Sérénité</span><span class="fg" title="Sérénité actuelle des montures à placer"><span>${esc(BANDS[band].lo)} à ${esc(BANDS[band].hi)}</span></span></span>`;
@@ -182,7 +191,6 @@ function viewTaches(c) {
   return out.join('');
 }
 
-const pourLink = k => `<button class="link small" data-act="pourEdit" data-k="${k}" title="Indique les carburants réellement versés (tailles et nombres)">${ui.pourEdit === k ? 'carburants proposés' : 'versé autre chose ?'}</button>`;
 // carburants saisis dans la carte : points versés par jauge (null si la carte n'est pas en mode saisie)
 function readPoured(card) {
   const ins = card?.querySelectorAll('[data-pour]'); if (!ins?.length) return null;
@@ -216,15 +224,14 @@ function stepCard(e, c) {
   if (st.step < 3) {
     const next = steps[st.step];
     const refillFrom = next.n === 3 ? (st.xp ? st.xp.gaugeNow : e.xpGauge) : undefined;
-    body = stepInstr(e, st.step, next, refillFrom ?? (st.xp ? st.xp.gaugeNow : e.xpGauge), ui.pourEdit === 'e' + e.n);
+    body = stepInstr(e, st.step, next, refillFrom ?? (st.xp ? st.xp.gaugeNow : e.xpGauge), `e${e.n}s${st.step}`);
   } else {
     body = `<p>Les ${lot.ids.length} montures sont fécondes : sors-les dans l'étable.</p>
       <div class="row small"><label>Niveau en jeu <input class="num" type="number" min="1" max="200" id="lvl${e.n}" value="${lvNow}" title="Prérempli avec le niveau estimé : corrige-le si le jeu affiche autre chose"></label></div>`;
   }
   return `<div class="card ${late > 3600 ? 'late' : 'ready'}">${head}${body}${groupTiles(lot.ids)}${xp}
     <div class="row"><button class="primary" data-act="advance" data-n="${e.n}">${ui.open === 'at' + e.n ? 'Fait à' : 'Fait'}</button>
-    ${ui.open === 'at' + e.n ? `<input type="time" id="at${e.n}" title="Heure à laquelle tu l'as fait en jeu">` : `<button class="link small" data-act="toggle" data-k="at${e.n}" title="Si tu l'as fait en jeu plus tôt, donne l'heure réelle">fait plus tôt ?</button>`}
-    ${st.step < 3 ? pourLink('e' + e.n) : ''}<span class="spacer"></span>
+    ${ui.open === 'at' + e.n ? `<input type="time" id="at${e.n}" title="Heure à laquelle tu l'as fait en jeu">` : `<button class="link small" data-act="toggle" data-k="at${e.n}" title="Si tu l'as fait en jeu plus tôt, donne l'heure réelle">fait plus tôt ?</button>`}<span class="spacer"></span>
     <button class="link small" data-act="scanStart" data-mode="enclos" data-n="${e.n}">vérifier (scan)</button>
 </div></div>`;
 }
@@ -236,8 +243,8 @@ function lotCard(l, c) {
     <div class="row">${filterHint(l.band)}</div>${groupTiles(l.ids)}
     ${l.ids.length < 6 ? `<p class="note">Enclos à moitié vide : le carburant coûte autant que pour 10 montures. Si tu peux attendre, capture d'abord d'autres montures de cette bande.</p>` : ''}
     ${l.needed < l.ids.length ? `<p class="note">Dont ${l.ids.length - l.needed} en complément : pas utiles tout de suite, mais rendues fécondes sans surcoût.</p>` : ''}
-    ${stepInstr({ ...e, lot: null }, 0, { ...steps[0], band: l.band }, e.xpGauge, ui.pourEdit === 'l' + l.n)}
-    <div class="row"><button class="primary" data-act="startLot" data-n="${l.n}">Montures placées</button>${pourLink('l' + l.n)}
+    ${stepInstr({ ...e, lot: null }, 0, { ...steps[0], band: l.band }, e.xpGauge, `l${l.n}b${l.band}`)}
+    <div class="row"><button class="primary" data-act="startLot" data-n="${l.n}">Montures placées</button>
     <span class="muted small">Fécondes au plus tôt : ${fmtTime(c.now + steps.reduce((t, s) => t + s.dur, 0) * 1000, c.now)}</span></div></div>`;
 }
 
@@ -976,6 +983,7 @@ function onClick(ev) {
   const root = ev.currentTarget;
   // sélecteur de type : un seul ouvert, fermé par un clic ailleurs
   for (const p of root.querySelectorAll?.('.tp-pop:not([hidden])') ?? []) if (!p.closest('.tpick').contains(ev.target)) p.hidden = true;
+  if (ui.pqAdd && !ev.target.closest('.fq-w')) { ui.pqAdd = null; if (!t) { render(); return; } }
   if (t?.dataset.act === 'tpOpen') { const p = t.closest('.tpick').querySelector('.tp-pop'); p.hidden = !p.hidden; return; }
   if (t?.dataset.act === 'tpSel') { const pk = t.closest('.tpick'); pk.querySelector('.tp-pop').hidden = true; tpSet(pk, t.dataset.v); return; }
   if (!t) return;
@@ -990,17 +998,24 @@ function onClick(ev) {
     case 'goto': ui.view = t.dataset.view; ui.open = null; render(); break;
     case 'toggle': ui.open = ui.open === t.dataset.k ? null : t.dataset.k; render(); break;
     case 'setBand': { const b = $('#nb' + t.dataset.id).value; if (b === '') break; run('editMount', { id: +t.dataset.id, patch: { band: +b } }); done('Sérénité enregistrée'); break; }
-    case 'pourEdit': ui.pourEdit = ui.pourEdit === t.dataset.k ? null : t.dataset.k; render(); break;
+    case 'fq': case 'fqPick': {
+      const { key, g } = t.dataset, card = t.closest('.card');
+      const items = ui.pq?.[key]?.[g] ?? [...card.querySelectorAll(`input[data-pour="${g}"]`)].map(x => ({ fuel: x.dataset.fuel, size: x.dataset.size, n: +x.value }));
+      if (a === 'fq') { const it = items[+t.dataset.i]; it.n = Math.max(0, Math.min(99, it.n + +t.dataset.d)); }
+      else { items.push({ fuel: t.dataset.fuel, size: t.dataset.size, n: 1 }); ui.pqAdd = null; }
+      ((ui.pq ||= {})[key] ||= {})[g] = items; render(); break;
+    }
+    case 'fqAdd': { const k = t.dataset.key + '|' + t.dataset.g; ui.pqAdd = ui.pqAdd === k ? null : k; render(); break; }
     case 'advance': {
       const lvl = +($('#lvl' + n)?.value || 0) || undefined, poured = readPoured(t.closest('.card'));
-      ui.pourEdit = null;
+      ui.pq = {}; ui.pqAdd = null;
       run('advance', { n, at: atFrom('#at' + n), level: lvl, poured }, atFrom('#at' + n));
       done(`Enclos ${n} : étape validée`);
       break;
     }
     case 'startLot': {
       const l = c().lots.find(x => x.n === n);
-      if (l && l.band != null) { const poured = readPoured(t.closest('.card')); ui.pourEdit = null; run('startLot', { n, band: l.band, ids: l.ids, poured }); done(`Enclos ${n} : ${l.ids.length} montures placées`); }
+      if (l && l.band != null) { const poured = readPoured(t.closest('.card')); ui.pq = {}; ui.pqAdd = null; run('startLot', { n, band: l.band, ids: l.ids, poured }); done(`Enclos ${n} : ${l.ids.length} montures placées`); }
       break;
     }
     case 'cancelLot': if (confirm(`Retirer les montures de l'enclos ${n} ? Elles retournent dans l'étable (leurs jauges gardent leur avancement en jeu, mais l'outil ne le suit plus).`)) { run('cancelLot', { n }); done(`Enclos ${n} : montures retirées`); } break;
@@ -1170,13 +1185,7 @@ function onPaste(ev) {
   ev.preventDefault();
   cap.fromBlob(item.getAsFile()).then(scanImage);
 }
-function onPourInput(ev) {
-  const i = ev.target; if (!i.dataset?.pour) return;
-  const card = i.closest('.card'), g = i.dataset.pour;
-  const tot = [...card.querySelectorAll(`[data-pour="${g}"]`)].reduce((t, x) => t + Math.max(0, Math.round(+x.value || 0)) * +x.dataset.pts, 0);
-  card.querySelector(`[data-tot="${g}"]`).textContent = fmtInt(tot); i.closest('.fe').classList.toggle('z', !(+i.value > 0));
-}
-function bind(doc) { doc.addEventListener('input', onPourInput); doc.addEventListener('click', onClick); doc.addEventListener('change', onChange); doc.addEventListener('paste', onPaste); }
+function bind(doc) { doc.addEventListener('click', onClick); doc.addEventListener('change', onChange); doc.addEventListener('paste', onPaste); }
 bind(document);
 
 // ---- Fenêtre flottante (Document Picture-in-Picture, Chrome/Edge) ----------------
