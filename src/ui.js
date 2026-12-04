@@ -779,7 +779,7 @@ function cloneRow(cl) {
   const half = cl.useful && !cl.both && !same;
   return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}
       <span class="cl-n">${cl.n > 1 ? `<b title="${cl.n} paires identiques">×${cl.n}</b>` : ''}${half ? '<span class="cl-h" title="Un seul des deux types sert au plan : une chance sur deux">½</span>' : ''}</span>
-      <button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}">${open ? 'Annuler' : 'Fait'}</button></div>
+      <button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}" title="J'ai fait ce clonage en jeu : indiquer le résultat">${open ? 'Annuler' : 'Cloné'}</button></div>
     ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">
       ${same ? `<input type="hidden" name="ck${key}" value="a">` : `<div class="cl-os"><span class="muted small">Ressortie :</span>${side(cl.a, 'a')}${side(cl.b, 'b')}</div>`}
       <div class="row small"><select class="cb">${bandOptions(null)}</select><span class="muted small">niveau 1</span>
