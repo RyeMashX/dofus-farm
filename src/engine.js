@@ -696,17 +696,32 @@ export function cloneSuggestions(state, plan) {
   const st = state.mounts.filter(m => m.state === 'sterile' && !m.loc && TYPES[m.type]?.sp === sp);
   const byGen = {};
   for (const m of st) (byGen[TYPES[m.type].gen] ||= []).push(m);
+  // Appariement stable : il ne dépend que des stériles présentes, pas du plan, pour que les autres paires ne
+  // bougent pas quand on en fait une. D'abord même type et même sexe (résultat certain), puis même type,
+  // puis les restes deux à deux par ordre alphabétique.
+  const nm = m => TYPES[m.type].name;
+  const byName = (x, y) => nm(x).localeCompare(nm(y), 'fr', { sensitivity: 'base' }) || x.sex.localeCompare(y.sex) || x.id - y.id;
   const out = [];
+  const push = (a, b) => {
+    if (byName(b, a) < 0) [a, b] = [b, a];
+    const value = (useful(a.type) + useful(b.type)) / 2;
+    out.push({ a, b, value, useful: value > 0, gen: TYPES[a.type].gen, both: useful(a.type) > 0 && useful(b.type) > 0 });
+  };
   for (const list of Object.values(byGen)) {
-    // un type utile est d'abord associé à un type différent : le clone a une chance sur deux d'être lui
-    const sorted = [...list].sort((a, b) => useful(b.type) - useful(a.type));
-    while (sorted.length >= 2) {
-      const a = sorted.shift(), b = sorted.shift();
-      const value = (useful(a.type) + useful(b.type)) / 2;
-      out.push({ a, b, value, useful: value > 0, gen: TYPES[a.type].gen, both: useful(a.type) > 0 && useful(b.type) > 0 });
+    const rest = [];
+    const byType = {};
+    for (const m of [...list].sort(byName)) (byType[m.type] ||= []).push(m);
+    for (const ms of Object.values(byType)) {
+      const F = ms.filter(m => m.sex === 'F'), M = ms.filter(m => m.sex === 'M');
+      while (F.length >= 2) push(F.shift(), F.shift());
+      while (M.length >= 2) push(M.shift(), M.shift());
+      if (F.length && M.length) push(F.shift(), M.shift());
+      rest.push(...F, ...M);
     }
+    rest.sort(byName);
+    while (rest.length >= 2) push(rest.shift(), rest.shift());
   }
-  return out.sort((x, y) => y.value - x.value || y.gen - x.gen);
+  return out.sort((x, y) => (y.useful - x.useful) || y.gen - x.gen || byName(x.a, y.a) || byName(x.b, y.b));
 }
 
 // ---- Cibles et arbre (onglet Lignées) -----------------------------------------------------
