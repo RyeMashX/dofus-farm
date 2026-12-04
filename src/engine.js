@@ -2,6 +2,7 @@
 import {
   TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, XP_TIERS, FUELS, SIZES,
   OPTI_BONUS, OPTI_PRICES_DEFAULT, NETS, NET_PRICES_DEFAULT, MARKUP_DEFAULT, pairId, CHILDREN_OF,
+  gameNameCmp,
 } from './data.js';
 
 // ---- Formats ---------------------------------------------------------------------------
@@ -700,7 +701,7 @@ export function cloneSuggestions(state, plan) {
   // bougent pas quand on en fait une. D'abord même type et même sexe (résultat certain), puis même type,
   // puis les restes deux à deux par ordre alphabétique.
   const nm = m => TYPES[m.type].name;
-  const byName = (x, y) => nm(x).localeCompare(nm(y), 'fr', { sensitivity: 'base' }) || x.sex.localeCompare(y.sex) || x.id - y.id;
+  const byName = (x, y) => gameNameCmp(nm(x), nm(y)) || x.sex.localeCompare(y.sex) || x.id - y.id;
   const out = [];
   const push = (a, b) => {
     if (byName(b, a) < 0) [a, b] = [b, a];

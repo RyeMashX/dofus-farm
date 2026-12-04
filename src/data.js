@@ -208,3 +208,8 @@ export const MARKUP_DEFAULT = { 2: 10, 3: 20, 4: 30, 5: 50, 6: 70, 7: 100, 8: 13
 export const ENCLOS_LEVELS = [1, 40, 80, 120, 160, 200];
 export const enclosFromLevel = L => ENCLOS_LEVELS.filter(x => L >= x).length || 1;
 export const OPTI_CRAFT_LEVEL = { 2: 33, 3: 53, 4: 73, 5: 93, 6: 113, 7: 133, 8: 153, 9: 171, 10: 189 };
+
+// Ordre alphabétique du jeu (filtre de l'étable) : les lettres accentuées viennent après le z
+// (« Doré et Pourpre » avant « Doré et Ébène »). Le jeu écrit « Ébène » ; nos noms gardent « Ebène ».
+const gameKey = name => name.toLowerCase().replace(/\bebène/g, 'ébène');
+export const gameNameCmp = (a, b) => { const x = gameKey(a), y = gameKey(b); return x < y ? -1 : x > y ? 1 : 0; };

@@ -1,5 +1,5 @@
 // Interface : rendu des onglets et actions. Tout l'état vit dans `S` (store.js), sauvegardé dans le navigateur.
-import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt } from './data.js';
+import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt, gameNameCmp } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
   cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, stdProb, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
@@ -110,8 +110,8 @@ const filterHint = band => `<span class="flt-s"><span class="muted">Dans l'étab
 const sexN = (n, sx) => n ? `<b class="sex-${sx}">${n}<small>${sx === 'F' ? '♀' : '♂'}</small></b>` : '';
 const mtile = (k, right = '', cls = '', attrs = '', sub = '') => `<div class="tile${cls ? ' ' + cls : ''}" title="${tname(k)} · gen ${TYPES[k]?.gen ?? '?'}" ${attrs}>${ico(k)}${sub ? `<span class="tile-txt"><span class="lib">${tname(k)}</span><span class="tile-sub muted">${sub}</span></span>` : `<span class="lib">${tname(k)}</span>`}<span class="spacer"></span>${right}</div>`;
 // Tuile compacte en ligne, pour un texte (couples, arbre des lignées)
-// ordre alphabétique, comme le filtre de l'étable en jeu (accents ignorés : Ebène, Écarlate…)
-const byName = (a, b) => tname(a).localeCompare(tname(b), 'fr', { sensitivity: 'base' });
+// ordre alphabétique du filtre de l'étable en jeu (accents après le z)
+const byName = (a, b) => gameNameCmp(tname(a), tname(b));
 const mtag = (k, extra = '') => `<span class="mtag">${ico(k)}<span class="lib">${tname(k)}</span>${extra}</span>`;
 const groupTiles = ids => {
   const by = {};
@@ -456,7 +456,7 @@ function etMatrix(sp, multi, isFocus) {
     const v = (k, x) => mode === 'f' ? `<span class="sex-${k}${x ? '' : ' nul'}">${x}</span>` : `<span class="sex-${k}">${x || ''}</span>`;
     return `<div class="ec${tot || mode === 'f' ? '' : ' z'}${col.sep ? ' sep' : ''}${mode === 'f' ? ' tt' : ''}" title="${tip}" style="${heat ? `--h:${heat}` : ''}">${tot || mode === 'f' ? v('F', n.F) + v('M', n.M) : ''}</div>`;
   };
-  const types = TYPES_BY_SP[sp].filter(t => all.some(m => m.type === t.key));
+  const types = TYPES_BY_SP[sp].filter(t => all.some(m => m.type === t.key)).sort((a, b) => a.gen - b.gen || gameNameCmp(a.name, b.name));
   const grid = `grid-template-columns: minmax(min-content, 1fr) repeat(${cols.length}, minmax(21px, 26px)) minmax(26px, 30px)`;
   const head = `<div class="eg-r eg-h"><div></div>${cols.map(col => `<div class="${col.sep ? 'sep' : ''}" title="${esc(col.t)}">${col.h}</div>`).join('')}<div>Total</div></div>`;
   const row = t => {
