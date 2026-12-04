@@ -1,5 +1,5 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
-import { TYPES, OPTI_PRICES_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
+import { TYPES, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, MARKUP_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
 import { compose, xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds } from './engine.js';
 import { BANDS } from './data.js';
 
@@ -10,11 +10,11 @@ export function newState() {
     version: 1,
     nextId: 1,
     settings: {
-      species: 'muldo', breederLevel: 100, enclosCount: 3, horizon: 3, xpFuel: 'philtre', optiMarkup: {}, net: {}, recycle: true,
+      species: 'muldo', breederLevel: 100, enclosCount: 3, horizon: 3, xpFuel: 'philtre', optiMarkup: { ...MARKUP_DEFAULT }, net: {}, recycle: true,
       fuelPrices: {}, fuelTier: { E: 'extrait', M: 'extrait', A: 'extrait', 'S+': 'extrait', 'S-': 'extrait' }, xpExtraH: 0, kpi: {}, netMounts: {}, genLevel: {}, priceOverride: {},
       prices: { nets: JSON.parse(JSON.stringify(NET_PRICES_DEFAULT)), extrait: 0, philtre: 0, potion: 0, elixir: 0 },
       optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: {}, volkorne: {} },
-      animaPrices: {},
+      animaPrices: { muldo: { ...ANIMA_PRICES_DEFAULT }, dragodinde: {}, volkorne: {} },
     },
     mounts: [],
     enclos: [1, 2, 3, 4, 5, 6].map(n => ({ n, lot: null, xpGauge: 0 })),
@@ -297,6 +297,11 @@ export function migrate(s) {
   settings.fuelTier = { E: 'extrait', M: 'extrait', A: 'extrait', 'S+': 'extrait', 'S-': 'extrait', XP: settings.xpFuel || 'philtre', ...(settings.fuelTier || {}) };
   settings.xpFuel = settings.fuelTier.XP;
   for (const k of ['kpi', 'netMounts', 'genLevel', 'genProb', 'priceOverride']) if (typeof settings[k] !== 'object' || settings[k] === null) settings[k] = {};
+  // prix des Animakina : des valeurs saisies (blanches) comme ceux des Optimakina, pas des valeurs calculées
+  settings.animaPrices ||= {};
+  if (!settings.animaPrices.muldo || !Object.keys(settings.animaPrices.muldo).length) settings.animaPrices.muldo = { ...ANIMA_PRICES_DEFAULT };
+  // pénibilité par génération : une valeur de départ, pas un calcul, donc saisie (blanche)
+  settings.optiMarkup = { ...MARKUP_DEFAULT, ...(settings.optiMarkup || {}) };
   if (settings.xpExtraH == null) settings.xpExtraH = 0;
   // les Optimakina dragodinde et volkorne n'ont pas les prix des muldos : on retire la copie par défaut
   const same = o => o && Object.keys(OPTI_PRICES_DEFAULT).every(g => o[g] === OPTI_PRICES_DEFAULT[g]);
