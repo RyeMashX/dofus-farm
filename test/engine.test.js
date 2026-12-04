@@ -370,3 +370,18 @@ test('Fait avec carburants saisis : la jauge reçoit ce qui a vraiment été ver
   assert.equal(checkpoint(s.enclos[0]).g.A, 20000);
   assert.equal(s.enclos[0].xpGauge, 75230);
 });
+
+test('lots : une gen 2 parent d\'une recette non retenue passe avant les gen 1 utiles', async () => {
+  const { newState } = await import('../src/store.js');
+  const s = newState(); let id = 1;
+  const add = (c, band, F, M, state = 'fertile') => { for (let i = 0; i < F + M; i++) s.mounts.push({ id: id++, type: 'muldo:' + c, sex: i < F ? 'F' : 'M', band, state, loc: 0, level: 1, xp: 0 }); s.created['muldo:' + c] = 1; };
+  for (const c of ['Doré', 'Ebène', 'Indigo', 'Orchidée', 'Pourpre']) add(c, 3, 4, 3);
+  add('Indigo|Pourpre', 4, 0, 1); add('Ebène|Orchidée', 2, 1, 0); add('Ebène|Pourpre', 4, 0, 1);
+  add('Indigo|Orchidée', 3, 1, 0);                       // seulement dans la 2e recette de l'Amande
+  s.nextId = id;
+  const plan = buildPlan(s);
+  assert.ok(!plan.fromEtable['muldo:Indigo|Orchidée'] && plan.potential['muldo:Indigo|Orchidée']);
+  const [lot] = chooseLots(s, plan, [1]);
+  assert.equal(lot.band, 3);
+  assert.equal(s.mounts.find(m => m.id === lot.ids[0]).type, 'muldo:Indigo|Orchidée');
+});

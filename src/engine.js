@@ -529,13 +529,15 @@ export function buildPlan(state) {
   for (const [k, c] of Object.entries(inv)) { avail[k] = tot(c.etable) + tot(c.lot) + tot(c.feconde); ster[k] = recycle ? 0.5 * tot(c.sterile) : 0; }
   const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
 
+  // Recette la moins chère compte tenu de ce qu'on possède. Les recettes à moins de 5 % l'une de l'autre sont
+  // à égalité : on prend alors celle qui a le plus de parents déjà féconds (prêts à s'accoupler).
+  const fec = x => tot(inv[x]?.feconde) > 0 ? 1 : 0;
   const bestRecipe = k => {
-    let best = null, bestCost = Infinity;
-    for (const r of TYPES[k].recipes) {
-      const cost = r.reduce((s2, x) => s2 + V[x] * ((avail[x] || 0) >= 1 ? 0.25 : 1), 0);
-      if (cost < bestCost) { bestCost = cost; best = r; }
-    }
-    return best;
+    const rs = TYPES[k].recipes.map(r => ({ r, cost: r.reduce((s2, x) => s2 + V[x] * ((avail[x] || 0) >= 1 ? 0.25 : 1), 0), fec: fec(r[0]) + fec(r[1]) }));
+    const min = Math.min(...rs.map(x => x.cost));
+    const near = rs.filter(x => x.cost <= min * 1.05 + 1e-9);
+    near.sort((a, b) => b.fec - a.fec || a.cost - b.cost);
+    return near[0].r;
   };
   const need = (k, q, root) => {
     prio[k] = Math.max(prio[k] || 0, root);
@@ -555,6 +557,10 @@ export function buildPlan(state) {
     if ((jobs[k] || 0) > 0 || (capture[k] || 0) > 0 || (allocated[k] || 0) > 0) continue;
     need(k, 1, TYPES[k].gen);
   }
+  // Gen 2 et plus « à garder sous la main » : parents dans n'importe quelle recette d'une cible ou d'un type
+  // que le plan fait naître, même si la recette retenue en prend une autre
+  const potential = {};
+  for (const k of new Set([...targets, ...Object.keys(jobs)])) for (const r of TYPES[k].recipes) for (const x of r) if (TYPES[x].gen >= 2) potential[x] = true;
   // Montures de l'étable à rendre fécondes en priorité : ce qui est réservé, moins ce qui est déjà fécond ou en enclos
   const fromEtable = {};
   for (const [k, a] of Object.entries(allocated)) {
@@ -563,7 +569,7 @@ export function buildPlan(state) {
     const n = Math.min(tot(c?.etable), Math.max(0, Math.round(a - ahead + 1e-6)));
     if (n > 0) fromEtable[k] = n;
   }
-  return { sp, g0, H, targets, jobs, attempts, capture, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, V, opti, L, inv, pStd };
+  return { sp, g0, H, targets, jobs, attempts, capture, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, V, opti, L, inv, pStd, potential };
 }
 
 // ---- Choix des lots -------------------------------------------------------------------------
@@ -583,25 +589,33 @@ export function chooseLots(state, plan, enclosNs) {
       if (!cand.length) continue;
       const byType = {};
       for (const m of cand) (byType[m.type] ||= []).push(m);
-      const keys = Object.keys(byType).filter(k => (needLeft[k] || 0) > 0)
-        .sort((x, y) => (plan.prio[y] || 0) - (plan.prio[x] || 0) || TYPES[y].gen - TYPES[x].gen);
+      // ordre : utiles gen 2+ (la plus haute génération d'abord), puis gen 2+ « à garder » (2 par type au plus,
+      // un de chaque sexe si possible), puis gen 1 utiles ; le reste complète l'enclos, plus haute génération d'abord
+      const byPrio = (x, y) => (plan.prio[y] || 0) - (plan.prio[x] || 0) || TYPES[y].gen - TYPES[x].gen;
+      const useful = Object.keys(byType).filter(k => (needLeft[k] || 0) > 0);
+      const tiers = [
+        ...useful.filter(k => TYPES[k].gen >= 2).sort(byPrio).map(k => [k, needLeft[k], 1 + (plan.prio[k] || 0) / 10]),
+        ...Object.keys(byType).filter(k => TYPES[k].gen >= 2 && plan.potential?.[k] && !(needLeft[k] > 0))
+          .sort((x, y) => TYPES[y].gen - TYPES[x].gen).map(k => [k, 2, 0.5]),
+        ...useful.filter(k => TYPES[k].gen === 1).sort(byPrio).map(k => [k, needLeft[k], 1 + (plan.prio[k] || 0) / 10]),
+      ];
       const pick = [], sx = {};
       let score = 0;
-      for (const k of keys) {
-        const list = byType[k], want = Math.min(needLeft[k], list.length, 10 - pick.length);
+      for (const [k, need, w] of tiers) {
+        const list = byType[k], want = Math.min(need, list.length, 10 - pick.length);
         const cnt = { ...(sexAhead[k] || { M: 0, F: 0 }) };
         const rem = { M: list.filter(m => m.sex === 'M'), F: list.filter(m => m.sex === 'F') };
         for (let i = 0; i < want; i++) {
           const sex = (cnt.M <= cnt.F && rem.M.length) || !rem.F.length ? 'M' : 'F';
           const m = rem[sex].shift(); if (!m) break;
-          pick.push(m); cnt[sex]++; score += 1 + (plan.prio[k] || 0) / 10;
+          pick.push(m); cnt[sex]++; score += w;
         }
         sx[k] = cnt;
         if (pick.length >= 10) break;
       }
       if (!pick.length) continue;
       const fillers = cand.filter(m => !pick.includes(m))
-        .sort((x, y) => (TYPES[x.type].sp === plan.sp ? 0 : 1) - (TYPES[y.type].sp === plan.sp ? 0 : 1) || TYPES[x.type].gen - TYPES[y.type].gen);
+        .sort((x, y) => (TYPES[x.type].sp === plan.sp ? 0 : 1) - (TYPES[y.type].sp === plan.sp ? 0 : 1) || TYPES[y.type].gen - TYPES[x.type].gen);
       const fill = fillers.slice(0, 10 - pick.length);
       score += fill.length * 0.05;
       if (!best || score > best.score) best = { n, band: b.id, score, ids: [...pick, ...fill].map(m => m.id), needed: pick.length, sx };
