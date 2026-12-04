@@ -747,7 +747,10 @@ function viewFecondation(c) {
     : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
   const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupTiles(idle.map(m => m.id))}
     <div class="row"><button class="small secondary" data-act="toggle" data-k="free">Accouplement libre</button></div>${ui.open === 'free' ? freeMateForm() : ''}</div>` : '';
-  return list + idleHtml;
+  const stats = `<div class="card"><h2>Compteurs</h2><div class="kpis">
+    <div class="kpi"><div class="v">${S.stats.births}</div><div class="l">naissances (succès : 1 000)</div><div class="bar"><i style="width:${Math.min(100, S.stats.births / 10)}%"></i></div></div>
+    <div class="kpi"><div class="v">${S.stats.matings ? pct(S.stats.matingsOk / S.stats.matings) : '-'}</div><div class="l">réussite des accouplements${S.stats.matings ? ` <span class="muted">(${S.stats.matingsOk} sur ${S.stats.matings})</span>` : ''}</div></div></div></div>`;
+  return list + idleHtml + stats;
 }
 function freeMateForm() {
   const fec = S.mounts.filter(m => m.state === 'feconde' && !m.loc);
@@ -786,7 +789,7 @@ function viewRecyclage(c) {
   const all = c.allClones, ok = groupClones(all.filter(x => x.useful)), idle = groupClones(all.filter(x => !x.useful));
   const nSt = S.mounts.filter(m => m.state === 'sterile' && TYPES[m.type]?.sp === c.plan.sp).length;
   const why = !nSt ? 'Aucune stérile pour l\'instant.' : !all.length ? 'Pas deux stériles de même génération.' : 'Aucun utile : tes fertiles couvrent le plan.';
-  const sug = `<div class="card"><div class="title"><h2>Clonages conseillés</h2>${ok.length ? `<span class="badge ok">${c.clones.length}</span>` : ''}${infoBtn('icl')}</div>
+  const sug = `<div class="card"><div class="title"><h2>Clonages conseillés</h2>${ok.length ? `<span class="badge ok">${c.clones.length}</span>` : ''}<span class="spacer"></span>${S.stats.clones ? `<span class="muted small" title="Clonages enregistrés depuis le début">${S.stats.clones} faits</span>` : ''}${infoBtn('icl')}</div>
     ${infoBox('icl', `<ul><li>Deux stériles de même génération donnent une monture fertile : l'une des deux, au hasard (couleur et sexe).</li>
       <li>Le clone repasse par un enclos pour redevenir féconde.</li>
       <li>Une paire est conseillée si le plan a besoin d'un des deux types. Les autres sont rangées dans « Paires possibles ».</li>
@@ -798,11 +801,7 @@ function viewRecyclage(c) {
   for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
   const list = `<div class="card"><h2>Stériles · extraction</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>`)).join('')}</div>
     <p class="note">À extraire seulement si elle est en trop : elle disparaît contre des ressources.</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
-  const stats = `<div class="card"><h2>Compteurs</h2><div class="kpis">
-    <div class="kpi"><div class="v">${S.stats.births}</div><div class="l">naissances (succès : 1 000)</div><div class="bar"><i style="width:${Math.min(100, S.stats.births / 10)}%"></i></div></div>
-    <div class="kpi"><div class="v">${S.stats.matings ? pct(S.stats.matingsOk / S.stats.matings) : '-'}</div><div class="l">réussite des accouplements</div></div>
-    <div class="kpi"><div class="v">${S.stats.clones}</div><div class="l">clonages</div></div></div></div>`;
-  return sug + list + stats;
+  return sug + list;
 }
 
 // ---- Onglet Collection ------------------------------------------------------------------
