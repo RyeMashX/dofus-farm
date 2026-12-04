@@ -799,8 +799,8 @@ function viewRecyclage(c) {
   const st = S.mounts.filter(m => m.state === 'sterile');
   const groups = {};
   for (const m of st) (groups[m.type + '/' + m.sex] ||= []).push(m);
-  const list = `<div class="card"><h2>Stériles · extraction</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>`)).join('')}</div>
-    <p class="note">À extraire seulement si elle est en trop : elle disparaît contre des ressources.</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
+  const list = `<div class="card"><h2>Stériles · extraction</h2>${st.length ? `<div class="tiles wide">${Object.values(groups).sort((a, b) => TYPES[b[0].type].gen - TYPES[a[0].type].gen).map(g => mtile(g[0].type, `${sexN(g.length, g[0].sex)}${TYPES[g[0].type].gen >= 2 ? `<button class="small secondary" data-act="extract" data-id="${g[0].id}" title="Extraire une monture">Extraire</button>` : '<span class="ext-no" title="Une gen 1 ne peut pas être extraite">—</span>'}`)).join('')}</div>
+    <p class="note">Gen 2 et plus seulement, et seulement si elle est en trop : elle disparaît contre des ressources.</p>` : '<p class="note">Aucune monture stérile.</p>'}</div>`;
   return sug + list;
 }
 

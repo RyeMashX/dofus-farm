@@ -239,7 +239,11 @@ export function act(state, type, p = {}, now = Date.now()) {
       if (drop.size) log(s, now, `${drop.size} ${TYPES[p.type].name} ${p.sex === 'M' ? '♂' : '♀'} retirée(s) de l'étable`);
       break;
     }
-    case 'extract': { s.mounts = s.mounts.filter(m => m.id !== p.id); s.stats.extractions++; break; }
+    case 'extract': {                                  // seules les gen 2 et plus s'extraient
+      const m = s.mounts.find(x => x.id === p.id);
+      if (!m || (TYPES[m.type]?.gen ?? 1) < 2) break;
+      s.mounts = s.mounts.filter(x => x.id !== p.id); s.stats.extractions++; break;
+    }
     case 'setPath': {
       const keys = p.path.split('.'), last = keys.pop();
       let o = s.settings;
