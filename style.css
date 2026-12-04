@@ -641,3 +641,10 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .nb-r:first-of-type { border-top: 0; }
 .nb-r select { width: auto; }
 .ext-no { color: var(--muted); width: 64px; text-align: center; }
+
+/* Carré de génération partout */
+.gh { display: flex; align-items: center; gap: 8px; }
+.eg-t .gsq { margin-right: 2px; }
+.node .gsq, .cp-line .gsq { margin-right: 2px; }
+.op-h5 { grid-template-columns: 10px 34px 110px 86px 70px 1fr 1fr 70px; }
+.opr.o5 > summary { grid-template-columns: 10px 34px 110px 86px 70px 1fr 1fr 70px; }

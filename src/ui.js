@@ -253,7 +253,7 @@ function coupleBlock(cp, i, c) {
     : `<span class="cp-v ${cp.use ? 'ok' : 'no'}">${cp.use ? 'Optimakina conseillée' : 'Sans Optimakina'}</span>
        <span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.use ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
   return `<div class="cp">
-    <div class="cp-line">${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${mtag(cp.target, `<span class="muted small">gen ${cp.gen}</span>`)}</div>
+    <div class="cp-line">${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
     <div class="cp-stats">
       <div class="ps ${cp.use ? '' : 'on'}"><span>Sans makina</span><b>${pc(cp.p0)}</b></div>
       <div class="ps ${cp.use ? 'on' : ''}"><span>Avec makina</span><b>${pc(cp.p1)}</b></div>
@@ -461,7 +461,7 @@ function etMatrix(sp, multi, isFocus) {
   const head = `<div class="eg-r eg-h"><div></div>${cols.map(col => `<div class="${col.sep ? 'sep' : ''}" title="${esc(col.t)}">${col.h}</div>`).join('')}<div>Total</div></div>`;
   const row = t => {
     const ms = all.filter(m => m.type === t.key);
-    return `<div class="eg-r"><div class="eg-t" title="${tname(t.key)} · gen ${t.gen}">${ico(t.key)}<span class="nm">${tname(t.key)}</span>${t.gen > 1 ? `<span class="g">g${t.gen}</span>` : ''}</div>
+    return `<div class="eg-r"><div class="eg-t" title="${tname(t.key)} · gen ${t.gen}">${gsq(t.gen)}${ico(t.key)}<span class="nm">${tname(t.key)}</span></div>
       ${cols.map(col => cell(ms.filter(col.f), col)).join('')}${cell(ms, { t: 'Total' }, 's')}</div>`;
   };
   const foot = `<div class="eg-sep"></div><div class="eg-r eg-f"><div class="eg-t"><span class="nm">Total</span></div>${cols.map(col => cell(all.filter(col.f), col, 'f')).join('')}${cell(all, { t: 'Total' }, 's')}</div>`;
@@ -668,7 +668,7 @@ function viewLignees(c) {
     if (n.sterile && p.recycle) tags.push(`<span class="badge" title="Stériles à cloner (un clone pour deux stériles)">${n.sterile} stérile${n.sterile > 1 ? 's' : ''}</span>`);
     if (n.jobs > 1e-6) tags.push(`<span class="badge acc" title="≈ ${n.attempts.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} accouplements prévus pour ${Math.ceil(n.jobs - 1e-6)} naissance(s), réussite estimée ${pct(p.pStd(n.k))}">à naître : ${Math.ceil(n.jobs - 1e-6)}</span>`);
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
-    const line = `<span class="node">${mtag(n.k, `<span class="muted small">gen ${t.gen}</span>`)}${tags.join('')}</span>`;
+    const line = `<span class="node">${gsq(t.gen)}${mtag(n.k)}${tags.join('')}</span>`;
     if (!n.children.length) return `<div class="${top ? '' : 'tree'}">${line}</div>`;
     return `<details ${top ? '' : 'open'} class="${top ? '' : 'tree'}"><summary>${line}</summary>${n.children.map(ch => nodeHtml(ch, false)).join('')}</details>`;
   };
@@ -679,7 +679,7 @@ function viewLignees(c) {
   return `<div class="card"><h2>Cibles actuelles</h2>
     <p class="note">Les types pas encore créés des générations ${p.g0} à ${p.g0 + p.H - 1} (horizon réglable dans ⚙). Collection : ${created}/${TYPES_BY_SP[sp].length}. Niveau prévu en sortie de lot : ${p.L}.</p>
     <p class="note">Déplie une cible pour voir le chemin jusqu'aux montures disponibles. Les quantités tiennent compte des échecs (probabilité ${pct(prob(p.L, p.L, false))} sans Optimakina, ${pct(prob(p.L, p.L, true))} avec).</p></div>`
-    + gens.map(g => `<div class="card"><h3>Génération ${g}</h3>${byGen[g].map(k => nodeHtml(tree(p, S, k), true)).join('')}</div>`).join('')
+    + gens.map(g => `<div class="card"><h3 class="gh">${gsq(g)}Génération ${g}</h3>${byGen[g].map(k => nodeHtml(tree(p, S, k), true)).join('')}</div>`).join('')
     + laterGens(p, sp, gens.length ? Math.max(...gens) : 0);
 }
 // Générations au-delà de l'horizon : recettes seulement (pas encore de quantités), repliées
@@ -692,7 +692,7 @@ function laterGens(p, sp, after) {
     ${(t.recipes || []).length ? `<span class="later-r"><span class="muted">←</span>${t.recipes.map(r => `${mtag(r[0])}<span class="muted">×</span>${mtag(r[1])}`).join('<span class="muted small">ou</span>')}</span>` : ''}</div>`;
   return `<div class="card"><h3>Plus tard · générations ${gs[0]} à ${gs[gs.length - 1]}</h3>
     <p class="note">Hors de l'horizon : les recettes seulement. Les quantités apparaîtront quand ces générations deviendront des cibles.</p>
-    ${gs.map(g => `<details class="det"><summary>Génération ${g} · ${byGen[g].length} types</summary>${byGen[g].map(line).join('')}</details>`).join('')}</div>`;
+    ${gs.map(g => `<details class="det"><summary><span class="gh">${gsq(g)}Génération ${g} · ${byGen[g].length} types</span></summary>${byGen[g].map(line).join('')}</details>`).join('')}</div>`;
 }
 
 // ---- Onglet Capture -------------------------------------------------------------------------
@@ -816,7 +816,7 @@ function viewCollection() {
     <div class="bar"><i style="width:${(100 * done / types.length).toFixed(1)}%"></i></div></div>`
     + Object.entries(byGen).map(([g, ts]) => {
       const d = ts.filter(t => (S.created || {})[t.key]).length;
-      return `<div class="card"><h3>Génération ${g} · ${d}/${ts.length}</h3><div class="tiles col">${ts.map(t => { const ok = (S.created || {})[t.key]; return mtile(t.key, ok ? '<b class="ok">✓</b>' : '', ok ? 'done' : 'todo', `data-act="toggleCreated" data-k="${t.key}"`); }).join('')}</div></div>`;
+      return `<div class="card"><h3 class="gh">${gsq(g)}Génération ${g} · ${d}/${ts.length}</h3><div class="tiles col">${ts.map(t => { const ok = (S.created || {})[t.key]; return mtile(t.key, ok ? '<b class="ok">✓</b>' : '', ok ? 'done' : 'todo', `data-act="toggleCreated" data-k="${t.key}"`); }).join('')}</div></div>`;
     }).join('');
 }
 
@@ -913,7 +913,7 @@ function stepGens(s) {
   const verdict = r => r.price == null ? '<span class="vd na">prix ?</span>' : r.p0 >= 1 ? '<span class="vd na">inutile</span>'
     : r.nUse === r.items.length ? '<span class="vd ok">Oui</span>' : r.nUse === 0 ? '<span class="vd no">Non</span>' : `<span class="vd part">${r.nUse}/${r.items.length}</span>`;
   const stop = 'onclick="event.stopPropagation()"';
-  const row = r => `<details class="opr o5"><summary><span class="op-g">${r.gen}</span>
+  const row = r => `<details class="opr o5"><summary><span class="op-g">${gsq(r.gen)}</span>
       <span class="op-i" ${stop}>${setInp(`genProb.${r.gen}`, r.pOver ? Math.round(s.genProb[r.gen] * 1000) / 10 : '', Math.round(base * 1000) / 10, 'tiny', 'pct')}${resetBtn(`genProb.${r.gen}`, r.pOver)}</span>
       <span class="op-i" ${stop}>${setInp(`optiPrices.${sp}.${r.gen}`, s.optiPrices?.[sp]?.[r.gen] ?? '', sp === 'muldo' ? OPTI_PRICES_DEFAULT[r.gen] : '', 'tiny')}</span>
       <span class="op-i" ${stop}>${setInp(`optiMarkup.${r.gen}`, s.optiMarkup?.[r.gen] ?? '', markupFor(s, r.gen), 'tiny')}</span>
