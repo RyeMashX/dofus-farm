@@ -351,7 +351,7 @@ function lotView(e, c) {
 // de la fenêtre d'XP (attendre jusque-là fait encore gagner des niveaux).
 function echeances(busy, c) {
   const H = 3600e3, t0 = c.now;
-  const ends = busy.flatMap(e => { const st = c.status[e.n]; return [st.readyAt, st.xp && st.step === 3 ? st.xp.refAt : st.readyAt]; });
+  const ends = busy.flatMap(e => { const st = c.status[e.n]; return [st.readyAt, st.xp ? st.xp.refAt : st.readyAt]; });
   const t1 = Math.ceil((Math.max(...ends) + 0.5 * H) / H) * H;
   const span = t1 - t0, X = t => `${Math.max(0, Math.min(100, (t - t0) / span * 100)).toFixed(2)}%`;
   const step = span > 16 * H ? 6 * H : span > 8 * H ? 3 * H : H;
@@ -364,8 +364,9 @@ function echeances(busy, c) {
   const tickLbl = t => isMid(t) ? `<b>${new Date(t).toLocaleDateString('fr-FR', { weekday: 'short' })}</b>` : hm(t);
   const rows = busy.map(e => {
     const st = c.status[e.n], steps = lotSteps(e.lot.band);
-    const xpEnd = st.xp && st.step === 3 && st.xp.refAt > st.readyAt ? st.xp.refAt : null;
-    return `<div class="ech-r"><div class="ech-l"><b>Enclos ${e.n}</b><span class="ech-s">${steps[st.step - 1].gauges.map(g => gChip(g.g)).join('')}<span class="muted">${st.step}/3</span></span></div>
+    // XP dès que la jauge XP est active, quelle que soit l'étape (on peut l'activer à la main)
+    const xpEnd = st.xp && st.xp.refAt > st.readyAt ? st.xp.refAt : null;
+    return `<div class="ech-r"><div class="ech-l"><b>Enclos ${e.n}</b><span class="ech-s" title="Jauges actives">${activeSet(e).map(g => gChip(g)).join('')}<span class="muted">${st.step}/3</span></span></div>
       <div class="ech-t">${ticks.map(t => `<i class="ech-g${isMid(t) ? ' mid' : ''}" style="left:${X(t)}"></i>`).join('')}
         <i class="ech-b" style="width:${X(st.readyAt)}"></i>${xpEnd ? `<i class="ech-x" style="left:${X(st.readyAt)};width:calc(${X(xpEnd)} - ${X(st.readyAt)})" title="Jauge XP vide à ${hm(xpEnd)} : jusque-là, le lot gagne encore de l'XP"></i>` : ''}
         <span class="ech-m" style="left:${X(st.readyAt)}" title="Étape ${st.step} prête">${hm(st.readyAt)}</span>
