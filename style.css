@@ -651,3 +651,5 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .node .gsq, .cp-line .gsq { margin-right: 2px; }
 .op-h5 { grid-template-columns: 10px 34px 110px 86px 70px 1fr 1fr 70px; }
 .opr.o5 > summary { grid-template-columns: 10px 34px 110px 86px 70px 1fr 1fr 70px; }
+.tp-gt { display: flex; flex-direction: column; gap: 3px; }
+.tp-gt .tp-lt { padding-left: 2px; }

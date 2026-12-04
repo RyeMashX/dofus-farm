@@ -140,7 +140,7 @@ function typePick(id, groups, sel, { cls = '', empty = '' } = {}) {
   const opt = k => `<button type="button" class="tp-o${k === sel ? ' on' : ''}" data-act="tpSel" data-v="${k}" data-g="${TYPES[k].gen}" title="${tname(k)} · gen ${TYPES[k].gen}">${ico(k)}<span class="lib">${tname(k)}</span></button>`;
   return `<div class="tpick"><input type="hidden" id="${id}" class="${cls}" value="${sel || ''}">
     <button type="button" class="tp-btn" data-act="tpOpen"><span class="tp-cur">${cur(sel)}</span><span class="tp-chev">▾</span></button>
-    <div class="tp-pop" hidden>${groups.filter(([, ks]) => ks.length).map(([lab, ks]) => `<div class="tp-g"><div class="tp-l">${typeof lab === 'number' ? gsq(lab) : `<span class="tp-lt">${lab}</span>`}</div><div class="tp-os">${ks.map(opt).join('')}</div></div>`).join('')}</div></div>`;
+    <div class="tp-pop" hidden>${groups.filter(([, ks]) => ks.length).map(([lab, ks]) => (typeof lab === 'number' ? `<div class="tp-g"><div class="tp-l">${gsq(lab)}</div><div class="tp-os">${ks.map(opt).join('')}</div></div>` : `<div class="tp-gt"><span class="tp-lt">${lab}</span><div class="tp-os">${ks.map(opt).join('')}</div></div>`)).join('')}</div></div>`;
 }
 const byGen = keys => { const g = {}; for (const k of keys) (g[TYPES[k].gen] ||= []).push(k); return Object.entries(g).sort((a, b) => a[0] - b[0]).map(([n, ks]) => [+n, ks]); };
 function tpSet(pick, k) {
@@ -272,6 +272,11 @@ function coupleBlock(cp, i, c) {
 
 function mateForm(a, b, target, opti) {
   const kids = childrenOf(a.type, b.type);
+  // Bébé possible : la cible, l'un des deux parents, ou un grand-parent (pour un parent gen 2 et plus, l'un des
+  // types de ses recettes : l'outil ne garde pas les vrais parents de chaque monture)
+  const par = [...new Set([a.type, b.type])].filter(k => !kids.includes(k));
+  const grand = [...new Set([a.type, b.type].filter(k => TYPES[k].gen >= 2).flatMap(k => TYPES[k].recipes.flat()))].filter(k => !kids.includes(k) && !par.includes(k));
+  const babyGroups = [['Cible', kids], ['Parents', par], ['Grands-parents', grand]];
   const maxGen = Math.max(TYPES[a.type].gen, TYPES[b.type].gen) + 1;
   const sp = TYPES[a.type].sp;
   const first = kids[0] ?? target;
@@ -279,7 +284,7 @@ function mateForm(a, b, target, opti) {
     const def = n === 1 ? first : '';
     return `<div class="baby${n === 2 ? ' b2' : ''}"${n === 2 ? ' hidden' : ''}>
       <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? `<span class="baby-hint">Reproducteur</span><button class="icob" data-act="baby2x" title="Retirer le bébé 2">✕</button>` : ''}</div>
-      ${typePick('bt' + n, [['Cible', kids], ...byGen(TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10) && !kids.includes(t.key)).map(t => t.key))], def, { cls: 'baby-type' })}
+      ${typePick('bt' + n, babyGroups, def, { cls: 'baby-type' })}
       <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === 'M' ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
         <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
   };
