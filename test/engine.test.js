@@ -385,3 +385,26 @@ test('lots : une gen 2 parent d\'une recette non retenue passe avant les gen 1 u
   assert.equal(lot.band, 3);
   assert.equal(s.mounts.find(m => m.id === lot.ids[0]).type, 'muldo:Indigo|Orchidée');
 });
+
+test('Animakina : sexe utile et choix d\'une seule makina', async () => {
+  const { newState } = await import('../src/store.js');
+  const { sexNeed, makinaChoice } = await import('../src/engine.js');
+  const { TYPES } = await import('../src/data.js');
+  const s = newState(); let id = 1;
+  for (const k of Object.keys(TYPES)) if (TYPES[k].sp === 'muldo' && TYPES[k].gen === 1) s.created[k] = 1;
+  s.created['muldo:Doré|Indigo'] = 1;
+  s.mounts.push({ id: id++, type: 'muldo:Doré|Indigo', sex: 'M', state: 'fertile', level: 1, loc: 0, band: 3 });
+  s.nextId = id;
+  const plan = buildPlan(s);
+  // le Roux peut se faire avec Doré et Orchidée × Doré et Indigo, qui n'existe qu'en mâle : il faut une femelle
+  const need = sexNeed(s, plan, 'muldo:Doré|Orchidée');
+  assert.equal(need.sex, 'F'); assert.equal(need.partner, 'muldo:Doré|Indigo');
+  // dès qu'une femelle Doré et Orchidée existe, plus rien n'est imposé
+  s.mounts.push({ id: id++, type: 'muldo:Doré|Orchidée', sex: 'F', state: 'fertile', level: 1, loc: 0, band: 3 });
+  assert.equal(sexNeed(s, plan, 'muldo:Doré|Orchidée'), null);
+  // une seule makina : la plus rentable
+  const oc = { use: true, saving: 3000, price: 2500, p0: 0.6, redo: 40000 };
+  assert.equal(makinaChoice(oc, need, 4000, 0).pick, 'anima');      // gain 12 000 − 4 000 > 3 000 − 2 500
+  assert.equal(makinaChoice(oc, null, 4000, 0).pick, 'opti');
+  assert.equal(makinaChoice({ ...oc, use: false, redo: 5000 }, need, 4000, 0).pick, null);   // gain 1 500 < 4 000
+});

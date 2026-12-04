@@ -1,7 +1,7 @@
 // Moteur d'élevage : logique pure (pas de DOM), testée dans test/engine.test.js.
 import {
   TYPES, TYPES_BY_SP, BANDS, bandOf, FERT_MAX, XP_TIERS, FUELS, SIZES,
-  OPTI_BONUS, OPTI_PRICES_DEFAULT, NETS, NET_PRICES_DEFAULT, MARKUP_DEFAULT, pairId, CHILDREN_OF,
+  OPTI_BONUS, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, NETS, NET_PRICES_DEFAULT, MARKUP_DEFAULT, pairId, CHILDREN_OF,
   gameNameCmp,
 } from './data.js';
 
@@ -442,6 +442,40 @@ export function optiPrice(settings, sp, gen) {
   const v = settings.optiPrices?.[sp]?.[gen] ?? (sp === 'muldo' ? OPTI_PRICES_DEFAULT[gen] : null);
   return v > 0 ? v : null;
 }
+export function animaPrice(settings, sp, gen) {
+  const v = settings.animaPrices?.[sp]?.[gen] ?? (sp === 'muldo' ? ANIMA_PRICES_DEFAULT[gen] : null);
+  return v > 0 ? v : null;
+}
+// Sexe utile pour un bébé du type k : il servira de parent dans une recette du plan dont le partenaire
+// n'existe que dans un sexe (fertile ou féconde). Rien d'imposé si le partenaire existe dans les deux sexes,
+// pas encore du tout, ou si un k du bon sexe existe déjà.
+export function sexNeed(state, plan, k) {
+  const have = (type, sex) => state.mounts.some(m => m.type === type && m.sex === sex && (m.state === 'fertile' || m.state === 'feconde'));
+  // toutes les recettes des types que le plan vise ou fait naître, la recette retenue d'abord
+  const children = [...new Set([...(plan.targets || []), ...Object.keys(plan.jobs || {})])];
+  const pairs = children.flatMap(child => [plan.recipeOf?.[child], ...TYPES[child].recipes].filter(Boolean).map(r => [child, r]));
+  for (const [child, r] of pairs) {
+    if (!r.includes(k)) continue;
+    const partner = r[0] === k ? r[1] : r[0];
+    if (partner === k) continue;
+    const M = have(partner, 'M'), F = have(partner, 'F');
+    if (M === F) continue;
+    const sex = M ? 'F' : 'M';
+    if (have(k, sex)) continue;
+    return { sex, partner, partnerSex: M ? 'M' : 'F', child };
+  }
+  return null;
+}
+// Une seule makina par accouplement. Animakina : sans elle, une chance sur deux d'avoir le mauvais sexe,
+// et il faudra refaire un bébé de ce type : gain = réussite × ½ × coût de refaire × (1 + pénibilité).
+// On garde la makina dont le gain net (gain − prix) est le plus grand, s'il est positif.
+export function makinaChoice(oc, need, animaP, markup) {
+  const opti = oc.use ? oc.saving - oc.price : -Infinity;
+  const animaSaving = need ? oc.p0 * 0.5 * oc.redo * (1 + Math.max(0, markup) / 100) : 0;
+  const anima = need && animaP != null && animaP < animaSaving ? animaSaving - animaP : -Infinity;
+  const pick = Math.max(opti, anima) > 0 ? (anima > opti ? 'anima' : 'opti') : null;
+  return { pick, animaSaving, animaPrice: animaP, need };
+}
 // Coût attendu d'un accouplement réussi, avec et sans Optimakina
 // Règle de Charles : l'Optimakina vaut le coup si son prix est inférieur au gain de probabilité
 // multiplié par le coût de refaire une monture du type visé en cas d'échec.
@@ -674,7 +708,9 @@ export function pairings(state, plan) {
       const gen = TYPES[c.k].gen;
       const fert = lotCost(s).perMount;
       const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen) });
-      out.push({ target: c.k, gen, a: pa, b: pb, ...oc, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
+      const mk = makinaChoice(oc, sexNeed(state, plan, c.k), animaPrice(s, sp, gen), markupFor(s, gen));
+      // une seule makina : si l'Animakina rapporte plus, l'Optimakina n'est plus conseillée
+      out.push({ target: c.k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
       progress = true;
     }
   }

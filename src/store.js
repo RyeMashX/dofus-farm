@@ -14,6 +14,7 @@ export function newState() {
       fuelPrices: {}, fuelTier: { E: 'extrait', M: 'extrait', A: 'extrait', 'S+': 'extrait', 'S-': 'extrait' }, xpExtraH: 0, kpi: {}, netMounts: {}, genLevel: {}, priceOverride: {},
       prices: { nets: JSON.parse(JSON.stringify(NET_PRICES_DEFAULT)), extrait: 0, philtre: 0, potion: 0, elixir: 0 },
       optiPrices: { muldo: { ...OPTI_PRICES_DEFAULT }, dragodinde: {}, volkorne: {} },
+      animaPrices: {},
     },
     mounts: [],
     enclos: [1, 2, 3, 4, 5, 6].map(n => ({ n, lot: null, xpGauge: 0 })),

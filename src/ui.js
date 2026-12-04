@@ -1,5 +1,5 @@
 // Interface : rendu des onglets et actions. Tout l'état vit dans `S` (store.js), sauvegardé dans le navigateur.
-import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt, gameNameCmp } from './data.js';
+import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt, gameNameCmp } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
   cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, stdProb, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
@@ -254,23 +254,28 @@ function coupleBlock(cp, i, c) {
   const par = m => mtag(m.type, `${sexIcon(m.sex)}<span class="muted small">niv ${m.level}</span>`);
   const pc = p => `${Math.round(p * 100)} %`;
   const k = v => kamas(Math.round(v));
-  // décision : prix de l'Optimakina face à ce qu'elle fait gagner (points × coût de refaire × pénibilité)
-  const why = cp.p0 >= 1 ? '<span class="cp-v na">Déjà 100 %</span>'
-    : cp.price == null ? `<span class="cp-v na" title="Renseigne son prix dans ⚙">Prix de la makina inconnu</span>`
-    : `<span class="cp-v ${cp.use ? 'ok' : 'no'}">${cp.use ? 'Optimakina conseillée' : 'Sans Optimakina'}</span>
-       <span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.use ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
+  // décision : une seule makina par accouplement. Optimakina (réussite) ou Animakina (sexe du bébé), la plus rentable
+  const mk = cp.makina || {}, need = mk.need, sx = x => x === 'F' ? 'femelle' : 'mâle';
+  const needTxt = need ? `partenaire pour le ${esc(tname(need.child))} : ${esc(tname(need.partner))}, que tu n'as qu'en ${need.partnerSex === 'M' ? 'mâle' : 'femelle'}` : '';
+  const optiC = cp.price == null ? '' : `<span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">Optimakina : prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.price < cp.saving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
+  const animaC = need && mk.animaPrice != null ? `<span class="cp-c" title="Gain = réussite ${pc(cp.p0)} × ½ (mauvais sexe) × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))}) × (1 + ${cp.markup ?? 0} % de pénibilité)">Animakina : prix ${fmtInt(Math.round(mk.animaPrice))} <span class="muted">${mk.animaPrice < mk.animaSaving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(mk.animaSaving))}</span>` : '';
+  const why = mk.pick === 'anima' ? `<span class="cp-v ok">Animakina conseillée : ${sx(need.sex)}</span><span class="cp-c why">${needTxt}</span>${animaC}`
+    : mk.pick === 'opti' ? `<span class="cp-v ok">Optimakina conseillée</span>${optiC}${animaC}`
+    : cp.p0 >= 1 && !need ? '<span class="cp-v na">Déjà 100 %</span>'
+    : cp.price == null && !need ? `<span class="cp-v na" title="Renseigne son prix dans ⚙">Prix de la makina inconnu</span>`
+    : `<span class="cp-v no">Sans makina</span>${need ? `<span class="cp-c why">Sexe utile : ${sx(need.sex)} (${needTxt})</span>` : ''}${optiC}${animaC}`;
   return `<div class="cp">
     <div class="cp-line">${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
     <div class="cp-stats">
       <div class="ps ${cp.use ? '' : 'on'}"><span>Sans makina</span><b>${pc(cp.p0)}</b></div>
-      <div class="ps ${cp.use ? 'on' : ''}"><span>Avec makina</span><b>${pc(cp.p1)}</b></div>
+      <div class="ps ${cp.use ? 'on' : ''}"><span>Avec Optimakina</span><b>${pc(cp.p1)}</b></div>
       <div class="cp-dec">${why}</div>
     </div>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
-    ${open ? mateForm(cp.a, cp.b, cp.target, cp.use) : ''}</div>`;
+    ${open ? mateForm(cp.a, cp.b, cp.target, cp.use, mk.pick === 'anima' ? need.sex : need?.sex) : ''}</div>`;
 }
 
-function mateForm(a, b, target, opti) {
+function mateForm(a, b, target, opti, wantSex) {
   const kids = childrenOf(a.type, b.type);
   // Bébé possible : la cible, l'un des deux parents, ou un grand-parent (pour un parent gen 2 et plus, l'un des
   // types de ses recettes : l'outil ne garde pas les vrais parents de chaque monture)
@@ -285,7 +290,7 @@ function mateForm(a, b, target, opti) {
     return `<div class="baby${n === 2 ? ' b2' : ''}"${n === 2 ? ' hidden' : ''}>
       <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? `<span class="baby-hint">Reproducteur</span><button class="icob" data-act="baby2x" title="Retirer le bébé 2">✕</button>` : ''}</div>
       ${typePick('bt' + n, babyGroups, def, { cls: 'baby-type' })}
-      <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === 'M' ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
+      <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === (n === 1 && wantSex ? wantSex : 'M') ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
         <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
   };
   return `<div class="form mate" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
@@ -929,19 +934,21 @@ function stepGens(s) {
   const row = r => `<details class="opr o5"><summary><span class="op-g">${gsq(r.gen)}</span>
       <span class="op-i" ${stop}>${setInp(`genProb.${r.gen}`, r.pOver ? Math.round(s.genProb[r.gen] * 1000) / 10 : '', Math.round(base * 1000) / 10, 'tiny', 'pct')}${resetBtn(`genProb.${r.gen}`, r.pOver)}</span>
       <span class="op-i" ${stop}>${setInp(`optiPrices.${sp}.${r.gen}`, s.optiPrices?.[sp]?.[r.gen] ?? '', sp === 'muldo' ? OPTI_PRICES_DEFAULT[r.gen] : '', 'tiny')}</span>
+      <span class="op-i" ${stop}>${setInp(`animaPrices.${sp}.${r.gen}`, s.animaPrices?.[sp]?.[r.gen] ?? '', sp === 'muldo' ? ANIMA_PRICES_DEFAULT[r.gen] : '', 'tiny')}</span>
       <span class="op-i" ${stop}>${setInp(`optiMarkup.${r.gen}`, s.optiMarkup?.[r.gen] ?? '', markupFor(s, r.gen), 'tiny')}</span>
       <span class="op-n${r.nUse ? '' : ' sel'}">${kk(r.costNo)}</span><span class="op-n${r.nUse ? ' sel' : ''}">${kk(r.costYes)}</span>${verdict(r)}</summary>
     <div class="op-d"><p class="note">Réussite ${pc(r.p0)} sans, ${pc(r.p1)} avec Optimakina. Prix d'une gen ${r.gen} neuve, type par type (le prix retenu sert à la génération suivante) :</p>
     <div class="tiles prices">${r.items.map(i => mtile(i.k, `${setInp(`priceOverride.${i.k}`, i.over ? s.priceOverride[i.k] : '', Math.round(i.calcN), 'tiny')}${resetBtn(`priceOverride.${i.k}`, i.over)}`, '', '', i.use ? '<span class="mk">avec Optimakina</span>' : 'sans Optimakina')).join('')}</div></div></details>`;
-  return `<div class="card"><div class="title"><h2>3 · Prix par génération et Optimakina · ${esc(SPECIES[sp].plural)}</h2>${infoBtn('i3')}</div>
+  return `<div class="card"><div class="title"><h2>3 · Prix par génération et makinas · ${esc(SPECIES[sp].plural)}</h2>${infoBtn('i3')}</div>
     ${infoBox('i3', `<p>Le calcul avance <b>de génération en génération</b> : pour la gen 2, on part des prix de la gen 1 (étape 1) ; on décide s'il faut une Optimakina ; cela donne le prix de la gen 2, qui sert à calculer la gen 3, et ainsi de suite. Il n'y a donc pas de boucle.</p>
       <ul><li><b>Parents</b> : prix neuf + carburant pour les rendre féconds (étape 2). Avec le clonage, un parent rend en moyenne un demi-clone : il ne compte que pour la moitié de son prix neuf, plus le carburant.</li>
       <li><b>Prix sans makina</b> = coût des deux parents ÷ réussite. <b>Prix avec makina</b> = (coût des deux parents + prix de l'Optimakina) ÷ (réussite + 20 points).</li>
       <li><b>Décision</b> : on met l'Optimakina si son prix est inférieur à ce qu'elle évite : 20 points × coût de refaire la monture en cas d'échec × (1 + pénibilité). Avec une pénibilité, elle peut être retenue même si elle coûte un peu plus en kamas : c'est le prix du temps perdu à refaire.</li>
+      <li><b>Animakina</b> : elle choisit le sexe du bébé. Une seule makina par accouplement : à l'accouplement, l'outil conseille celle qui rapporte le plus. L'Animakina n'est utile que si la suite du plan impose un sexe (le partenaire prévu n'existe que mâle, ou que femelle). Son prix ne change pas les prix de ce tableau.</li>
       <li><b>Réussite</b> : par défaut celle de l'étape 2 (${pc(base)}), modifiable génération par génération.</li>
       <li>Le prix retenu (en gras) devient le prix neuf de la génération ; un prix écrasé à la main est repris tel quel par les générations suivantes.</li></ul>`)}
     <div class="row"><label class="chk"><input type="checkbox" data-set="recycle" data-kind="bool" ${s.recycle !== false ? 'checked' : ''}> Les stériles sont toujours clonés</label></div>
-    <div class="op-h5"><span></span><span>Gen</span><span>Réussite %</span><span>Prix makina</span><span>Pénib. %</span><span>Prix sans</span><span>Prix avec</span><span>Makina</span></div>
+    <div class="op-h5"><span></span><span>Gen</span><span>Réussite %</span><span>Optimakina</span><span>Animakina</span><span>Pénib. %</span><span>Prix sans</span><span>Prix avec</span><span title="Optimakina conseillée pour fabriquer cette génération">Opti ?</span></div>
     ${T.rows.map(row).join('')}
     <p class="note">Prix : médiane des types de la génération, en kamas pour une monture neuve. Clique une ligne pour le détail par type.</p></div>`;
 }

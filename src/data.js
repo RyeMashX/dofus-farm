@@ -187,6 +187,8 @@ export const XP_LEVEL_100 = 172668, XP_LEVEL_200 = 867582, XP_LEVEL_2 = 19;
 
 // Optimakina : +20 % sur la génération cible (confirmé en jeu). Prix HDV relevés le 29/11/2026 (muldos).
 export const OPTI_BONUS = 0.20;
+// Animakina : choisit le sexe du bébé (une seule makina par accouplement : Optimakina OU Animakina)
+export const ANIMA_PRICES_DEFAULT = { 2: 4071, 3: 2575, 4: 4756, 5: 8965, 6: 39999, 7: 4437, 8: 5000, 9: 7865, 10: 10996 };  // muldos
 export const OPTI_PRICES_DEFAULT = { 2: 6077, 3: 8498, 4: 8581, 5: 13373, 6: 19175, 7: 15928, 8: 24544, 9: 39919, 10: 44644 };  // muldos
 // Filets de capture : niveau d'éleveur requis et montures obtenues en moyenne par filet (d'après Charles)
 export const NETS = [
