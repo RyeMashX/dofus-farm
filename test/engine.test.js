@@ -455,3 +455,15 @@ test('étape terminée en jeu plus tôt : la tâche « Fait » apparaît, les ja
   assert.ok(checkpoint(s.enclos[0]).lo.s >= 0);       // sérénité arrivée (bande négative : monte jusqu'à 0)
   for (const k of ['S+', 'M']) assert.equal(Math.round(checkpoint(s.enclos[0]).g[k] || 0), Math.round(g[k] || 0));
 });
+
+test('mise en place d\'un lot : la jauge XP ne reçoit qu\'une fois ce qui est versé', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const t0 = Date.UTC(2026, 11, 5, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 2, loc: 0, xp: 0, level: 1 });
+  s.enclos[0].xpGauge = 50000;
+  const s1 = act(s, 'startLot', { n: 1, band: 2, ids: [1], poured: { XP: 30000 } }, t0);
+  assert.equal(s1.enclos[0].xpGauge, 80000);
+  const s2 = act(s, 'startLot', { n: 1, band: 2, ids: [1] }, t0);          // sans saisie : la recharge proposée
+  assert.ok(s2.enclos[0].xpGauge > 50000);
+});

@@ -81,8 +81,8 @@ export function act(state, type, p = {}, now = Date.now()) {
       const ids = new Set(p.ids);
       const ms = s.mounts.filter(m => ids.has(m.id));
       for (const m of ms) m.loc = p.n;
-      const fill = xpRefill(enc.xpGauge, s.settings.xpFuel);
-      enc.xpGauge = fill.after;
+      // jauge XP : ce qui a été versé (saisi dans la tâche), sinon la recharge proposée. Une seule fois !
+      enc.xpGauge = p.poured?.XP != null ? Math.min(200000, (enc.xpGauge || 0) + p.poured.XP) : xpRefill(enc.xpGauge, s.settings.xpFuel).after;
       const left = checkpoint(enc).g, b = BANDS[p.band];
       enc.lot = { band: p.band, ids: [...ids], step: 1, stepStart: now, xp: 0, xp0: Math.min(...ms.map(m => m.xp || 0)), startedAt: now };
       // montures neuves : jauges à 0, sérénité dans la bande ; l'enclos garde ce qui restait dans ses jauges
@@ -90,7 +90,6 @@ export function act(state, type, p = {}, now = Date.now()) {
       enc.lot.serStart = [b.lo, b.hi];
       delete enc.g; invalidate(enc);
       pourStep(enc, 1, now, p.poured);
-      if (p.poured?.XP != null) enc.xpGauge = Math.min(200000, (enc.xpGauge || 0) + p.poured.XP);
       log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
       break;
     }
