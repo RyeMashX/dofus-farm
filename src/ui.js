@@ -185,7 +185,7 @@ function viewTaches(c) {
   if (c.clones.length) out.push(`<div class="card"><div class="title"><h2>Clonages à faire</h2><span class="badge ok">${c.clones.length}</span></div>
     ${groupClones(c.clones).slice(0, 4).map(cloneRow).join('')}
     ${groupClones(c.clones).length > 4 ? `<div class="row"><button class="link" data-act="goto" data-view="recyclage">Voir tous les clonages</button></div>` : ''}</div>`);
-  const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone && c.status[e.n].readyAt != null).sort((a, b) => c.status[a.n].readyAt - c.status[b.n].readyAt);
+  const busy = c.encs.filter(e => e.lot && !c.status[e.n].fertDone && c.status[e.n].readyAt != null).sort((a, b) => a.n - b.n);   // ordre des enclos, comme en jeu
   if (busy.length) out.push(echeances(busy, c));
   if (!out.length) out.push(`<div class="card"><h2>Rien à faire pour l'instant</h2><p class="note">Commence par saisir des captures dans l'onglet Capture.</p></div>`);
   return out.join('');
