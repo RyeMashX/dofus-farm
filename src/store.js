@@ -1,6 +1,6 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
-import { TYPES, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, MARKUP_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
-import { compose, xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds } from './engine.js';
+import { TYPES, FERT_MAX, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, MARKUP_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
+import { compose, xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds, stepGoal } from './engine.js';
 import { BANDS } from './data.js';
 
 export const STORAGE_KEY = 'elevage-dofus-v1';
@@ -92,6 +92,21 @@ export function act(state, type, p = {}, now = Date.now()) {
       pourStep(enc, 1, now, p.poured);
       if (p.poured?.XP != null) enc.xpGauge = Math.min(200000, (enc.xpGauge || 0) + p.poured.XP);
       log(s, now, `Enclos ${p.n} : lot de ${ms.length} montures (étape 1)`);
+      break;
+    }
+    case 'forceStep': {
+      // terminée en jeu plus tôt que prévu : on cale le lot sur l'objectif de l'étape (stats à 20 000 et, à l'étape 2,
+      // sérénité arrivée), sans toucher aux jauges. La tâche « Fait » apparaît ensuite comme d'habitude.
+      const lot = enc.lot; if (!lot) break;
+      settle(enc, now);
+      const sim = enc.sim, goal = stepGoal(lot.band, lot.step);
+      for (const g of goal.stats) { sim.lo[g] = FERT_MAX; sim.hi[g] = FERT_MAX; }
+      if (goal.shift) {
+        const e = sim[goal.shift.ext], d = goal.shift.dir > 0 ? Math.max(0, goal.shift.to - e.s) : Math.min(0, goal.shift.to - e.s);
+        for (const x of [sim.lo, sim.hi]) x.s = Math.max(-5000, Math.min(5000, x.s + d));
+      }
+      sim.doneAt = now; invalidate(enc);
+      log(s, now, `Enclos ${p.n} : étape ${lot.step} marquée terminée en jeu`);
       break;
     }
     case 'advance': {

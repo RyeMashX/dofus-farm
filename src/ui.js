@@ -358,7 +358,7 @@ function lotView(e, c) {
   return `<div class="card ${st.fertDone ? 'ready' : ''}"><div class="title"><h2>Enclos ${e.n}</h2></div>
     ${encGauges(e, c)}
     <div class="lotbox"><div class="lotbox-h"><b>Montures</b><span class="muted small">${e.lot.ids.length}</span><span class="spacer"></span><span class="badge ${st.blocked ? 'bad' : st.fertDone ? 'ok' : 'info'}">étape ${st.step}/3</span></div>
-      <div class="row small">${st.blocked ? `<span class="warnline" style="margin:0">⚠ Bloquée : ${esc(st.blocked)}</span>` : `<span class="nowrap">${st.fertDone ? `<b class="ok">${readySince(st, c.now)}</b>` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span>`}</div>
+      <div class="row small">${st.blocked ? `<span class="warnline" style="margin:0">⚠ Bloquée : ${esc(st.blocked)}</span>` : `<span class="nowrap">${st.fertDone ? `<b class="ok">${readySince(st, c.now)}</b>` : `Prête <b>${fmtTime(st.readyAt, c.now)}</b> <span class="muted">· ${fmtDur(st.remaining)}</span>`}</span>`}${!st.fertDone ? `<span class="spacer"></span><button class="link small" data-act="forceStep" data-n="${e.n}" title="L'étape est déjà finie en jeu : la tâche « Fait » apparaît tout de suite">terminée en jeu ?</button>` : ''}</div>
       ${frise}
       <div class="bars" title="Estimation pour la monture la plus lente du lot">${bar('E')}${bar('M')}${bar('A')}${serene}${xpb}</div>
       ${ui.open === 'mm' + e.n ? lotEdit(e) : groupTiles(e.lot.ids)}
@@ -388,7 +388,7 @@ function echeances(busy, c) {
         <i class="ech-b" style="width:${X(st.readyAt)}"></i>${xpEnd ? `<i class="ech-x" style="left:${X(st.readyAt)};width:calc(${X(xpEnd)} - ${X(st.readyAt)})" title="Jauge XP vide à ${hm(xpEnd)} : jusque-là, le lot gagne encore de l'XP"></i>` : ''}
         <span class="ech-m" style="left:${X(st.readyAt)}" title="Étape ${st.step} prête">${hm(st.readyAt)}</span>
         ${xpEnd ? `<span class="ech-xm${(xpEnd - t0) / span > 0.9 ? ' end' : ''}" style="left:${X(xpEnd)}" title="Jauge XP vide">${hm(xpEnd)}</span>` : ''}</div>
-      <div class="ech-d">${fmtDur(st.remaining)}</div></div>`;
+      <div class="ech-d">${fmtDur(st.remaining)}<button class="ech-ok" data-act="forceStep" data-n="${e.n}" title="Étape ${st.step} déjà terminée en jeu : afficher la tâche « Fait » maintenant">✓</button></div></div>`;
   }).join('');
   return `<div class="card"><h2>Prochaines échéances</h2>
     <div class="ech">
@@ -1010,6 +1010,11 @@ function onClick(ev) {
     case 'goto': ui.view = t.dataset.view; ui.open = null; render(); break;
     case 'toggle': ui.open = ui.open === t.dataset.k ? null : t.dataset.k; render(); break;
     case 'setBand': { const b = $('#nb' + t.dataset.id).value; if (b === '') break; run('editMount', { id: +t.dataset.id, patch: { band: +b } }); done('Sérénité enregistrée'); break; }
+    case 'forceStep': {
+      const st = c().status[n];
+      if (!confirm(`Enclos ${n} : l'étape ${st?.step ?? ''} est déjà terminée en jeu ?\nL'outil considère les montures arrivées au bout de l'étape et affiche la tâche « Fait ».`)) break;
+      run('forceStep', { n }); done(`Enclos ${n} : étape terminée`); break;
+    }
     case 'fq': case 'fqPick': {
       const { key, g } = t.dataset, card = t.closest('.card');
       const items = ui.pq?.[key]?.[g] ?? [...card.querySelectorAll(`input[data-pour="${g}"]`)].map(x => ({ fuel: x.dataset.fuel, size: x.dataset.size, n: +x.value }));

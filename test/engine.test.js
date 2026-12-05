@@ -424,3 +424,21 @@ test('une jauge ne baisse pas quand aucune monture n\'est dans sa plage', async 
   settle(e, t0 + 6 * 3600e3);
   assert.equal(checkpoint(e).g.M, 30000);            // Maturité (-2 000 à 2 000) : personne dans la plage, rien ne coule
 });
+
+test('étape terminée en jeu plus tôt : la tâche « Fait » apparaît, les jauges ne bougent pas', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { stepStatus, checkpoint, simulate } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 5, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 2, loc: 0, xp: 0, level: 1 });
+  s = act(s, 'startLot', { n: 1, band: 2, ids: [1] }, t0);
+  s = act(s, 'setStep', { n: 1, step: 2 }, t0);
+  const at = t0 + 3600e3;
+  assert.ok(!stepStatus(s.enclos[0], at, s.settings).fertDone);
+  const g = { ...simulate(s.enclos[0], at).g };
+  s = act(s, 'forceStep', { n: 1 }, at);
+  const st = stepStatus(s.enclos[0], at + 1000, s.settings);
+  assert.ok(st.fertDone); assert.equal(st.readyAt, at);
+  assert.ok(checkpoint(s.enclos[0]).lo.s >= 0);       // sérénité arrivée (bande négative : monte jusqu'à 0)
+  for (const k of ['S+', 'M']) assert.equal(Math.round(checkpoint(s.enclos[0]).g[k] || 0), Math.round(g[k] || 0));
+});
