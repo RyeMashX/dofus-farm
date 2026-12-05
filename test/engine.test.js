@@ -408,3 +408,19 @@ test('Animakina : sexe utile et choix d\'une seule makina', async () => {
   assert.equal(makinaChoice(oc, null, 4000, 0).pick, 'opti');
   assert.equal(makinaChoice({ ...oc, use: false, redo: 5000 }, need, 4000, 0).pick, null);   // gain 1 500 < 4 000
 });
+
+test('une jauge ne baisse pas quand aucune monture n\'est dans sa plage', async () => {
+  const { act, newState } = await import('../src/store.js');
+  const { checkpoint, settle } = await import('../src/engine.js');
+  const t0 = Date.UTC(2026, 11, 5, 8);
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'M', state: 'fertile', band: 0, loc: 0, xp: 0, level: 1 });   // B1 : -5 000 à -4 001
+  s = act(s, 'startLot', { n: 1, band: 0, ids: [1] }, t0);
+  s = act(s, 'setGauge', { n: 1, g: 'E', value: 0 }, t0);
+  s = act(s, 'toggleGauge', { n: 1, g: 'E' }, t0);
+  s = act(s, 'setGauge', { n: 1, g: 'M', value: 30000 }, t0);
+  s = act(s, 'toggleGauge', { n: 1, g: 'M' }, t0);
+  const e = s.enclos[0];
+  settle(e, t0 + 6 * 3600e3);
+  assert.equal(checkpoint(e).g.M, 30000);            // Maturité (-2 000 à 2 000) : personne dans la plage, rien ne coule
+});

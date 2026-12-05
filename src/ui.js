@@ -412,7 +412,7 @@ function encGauges(e, c) {
     if (lo < zlo || hi > zhi) return 'partie';
     return null;
   };
-  const warns = ['E', 'M', 'A'].filter(hors).map(g => `<p class="warnline">⚠ ${esc(GAUGES[g].label)} active, mais les montures sont entre ${fmtInt(ser[0])} et ${fmtInt(ser[1])} : ${hors(g) === 'tout' ? 'aucune' : 'une partie seulement'} n'est dans sa plage (${fmtInt(ZONE[g][0])} à ${fmtInt(ZONE[g][1])})${hors(g) === 'tout' ? ', elles n\'en profitent pas' : ''}.</p>`).join('');
+  const warns = ['E', 'M', 'A'].filter(hors).map(g => `<p class="warnline">⚠ ${esc(GAUGES[g].label)} active, mais les montures sont entre ${fmtInt(ser[0])} et ${fmtInt(ser[1])} : ${hors(g) === 'tout' ? 'aucune' : 'une partie seulement'} n'est dans sa plage (${fmtInt(ZONE[g][0])} à ${fmtInt(ZONE[g][1])})${hors(g) === 'tout' ? ' : la jauge est en pause, elle ne baisse pas' : ''}.</p>`).join('');
   const cell = g => {
     const on = act.includes(g), off = !on && full;
     const tip = on ? `${GAUGES[g].label} active : clique pour la désactiver` : off ? `Déjà ${MAX_ACTIVE} jauges actives : désactive-en une d'abord` : `Clique pour activer ${GAUGES[g].label}`;
