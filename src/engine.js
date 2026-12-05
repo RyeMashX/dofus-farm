@@ -452,10 +452,17 @@ export function animaPrice(settings, sp, gen) {
 // n'existe que dans un sexe (fertile ou féconde). Rien d'imposé si le partenaire existe dans les deux sexes,
 // pas encore du tout, ou si un k du bon sexe existe déjà.
 export function sexNeed(state, plan, k) {
+  // le plan sait déjà de quel sexe il manque des montures de ce type (pour former ses couples)
+  const sb = plan.sexBirths?.[k];
+  if (sb && sb.M !== sb.F) {
+    const sex = sb.F > sb.M ? 'F' : 'M';
+    const use = Object.entries(plan.recipeOf || {}).find(([, r]) => r.includes(k));
+    return { sex, child: use?.[0], why: `le plan attend ${sb.F} femelle${sb.F > 1 ? 's' : ''} et ${sb.M} mâle${sb.M > 1 ? 's' : ''} ${TYPES[k].name}${use ? ` pour ses couples (${TYPES[use[0]].name})` : ''}` };
+  }
+  if (sb) return null;
+  // sinon : les recettes retenues par le plan, d'après le stock de chaque sexe (fertiles et fécondes)
   const have = (type, sex) => state.mounts.some(m => m.type === type && m.sex === sex && (m.state === 'fertile' || m.state === 'feconde'));
-  // toutes les recettes des types que le plan vise ou fait naître, la recette retenue d'abord
-  const children = [...new Set([...(plan.targets || []), ...Object.keys(plan.jobs || {})])];
-  const pairs = children.flatMap(child => [plan.recipeOf?.[child], ...TYPES[child].recipes].filter(Boolean).map(r => [child, r]));
+  const pairs = Object.entries(plan.recipeOf || {});
   for (const [child, r] of pairs) {
     if (!r.includes(k)) continue;
     const partner = r[0] === k ? r[1] : r[0];
@@ -472,7 +479,7 @@ export function sexNeed(state, plan, k) {
 // et il faudra refaire un bébé de ce type : gain = réussite × ½ × coût de refaire × (1 + pénibilité).
 // On garde la makina dont le gain net (gain − prix) est le plus grand, s'il est positif.
 export function makinaChoice(oc, need, animaP, markup) {
-  const opti = oc.use ? oc.saving - oc.price : -Infinity;
+  const opti = oc.use && oc.price != null ? oc.saving - oc.price : -Infinity;   // prix inconnu : pas d'Optimakina
   const animaSaving = need ? oc.p0 * 0.5 * oc.redo * (1 + Math.max(0, markup) / 100) : 0;
   const anima = need && animaP != null && animaP < animaSaving ? animaSaving - animaP : -Infinity;
   const pick = Math.max(opti, anima) > 0 ? (anima > opti ? 'anima' : 'opti') : null;
@@ -558,55 +565,98 @@ export function buildPlan(state) {
   const g0 = uncreated.length ? Math.min(...uncreated.map(t => t.gen)) : null;
   const targets = g0 == null ? [] : uncreated.filter(t => t.gen <= g0 + H - 1).sort((a, b) => b.gen - a.gen).map(t => t.key);
 
-  // Recyclage (réglage, actif par défaut) : chaque monture neuve sert en moyenne 2 fois (elle, puis la suite de
-  // ses clones : 1 + 1/2 + 1/4…). Les besoins des parents sont comptés en montures neuves, donc divisés par 2,
-  // et un stérile en stock vaut un demi-clone.
-  const recycle = s.recycle !== false, f = recycle ? 0.5 : 1;
-  const avail = {}, ster = {}, allocated = {}, fromSterile = {}, jobs = {}, attempts = {}, capture = {}, prio = {}, recipeOf = {};
-  for (const [k, c] of Object.entries(inv)) { avail[k] = tot(c.etable) + tot(c.lot) + tot(c.feconde); ster[k] = recycle ? 0.5 * tot(c.sterile) : 0; }
+  // ---- Plan en couples (refonte du 05/12) ------------------------------------------------------
+  // On part des cibles et on descend génération par génération. Pour faire naître b montures d'un type, on
+  // prévoit n couples, le plus petit n qui donne au moins b naissances avec une probabilité ≥ confiance.
+  // Chaque couple = un mâle d'un parent × une femelle de l'autre (ou l'inverse), pris d'abord dans le stock réel
+  // (fécondes, en enclos, fertiles de l'étable : jamais les stériles ni les clones à venir), sexe compris.
+  // Ce qui manque devient une demande de naissance (avec son sexe) sur le type parent, ou une capture en gen 1.
+  const conf = Math.min(0.99, Math.max(0.5, s.planConf ?? 0.8));
+  const recycle = s.recycle !== false;
+  const allocated = {}, fromSterile = {}, jobs = {}, attempts = {}, capture = {}, captureSex = {}, prio = {}, recipeOf = {}, sexBirths = {};
   const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
-
-  // Recette la moins chère compte tenu de ce qu'on possède. Les recettes à moins de 5 % l'une de l'autre sont
-  // à égalité : on prend alors celle qui a le plus de parents déjà féconds (prêts à s'accoupler).
-  const fec = x => tot(inv[x]?.feconde) > 0 ? 1 : 0;
-  const bestRecipe = k => {
-    const rs = TYPES[k].recipes.map(r => ({ r, cost: r.reduce((s2, x) => s2 + V[x] * ((avail[x] || 0) >= 1 ? 0.25 : 1), 0), fec: fec(r[0]) + fec(r[1]) }));
-    const min = Math.min(...rs.map(x => x.cost));
-    const near = rs.filter(x => x.cost <= min * 1.05 + 1e-9);
-    near.sort((a, b) => b.fec - a.fec || a.cost - b.cost);
-    return near[0].r;
+  const reserved = new Set();
+  // stock : fécondes d'abord (prêtes), puis en enclos, puis l'étable
+  const rank = m => m.state === 'feconde' ? 0 : m.loc ? 1 : 2;
+  const pool = {};
+  for (const m of [...state.mounts].sort((x, y) => rank(x) - rank(y) || (y.level || 1) - (x.level || 1))) {
+    if (TYPES[m.type]?.sp !== sp || m.state === 'sterile') continue;
+    ((pool[m.type] ||= { M: [], F: [] })[m.sex] ||= []).push(m);
+  }
+  const has = (k, sx) => (pool[k]?.[sx]?.length || 0);
+  const takeM = (k, sx) => { const m = pool[k][sx].shift(); reserved.add(m.id); add(allocated, k, 1); return m; };
+  const demand = {};                                     // k -> { M, F, any } : naissances ou captures à prévoir
+  const want = (k, sx, root) => { prio[k] = Math.max(prio[k] || 0, root); (demand[k] ||= { M: 0, F: 0, any: 0 })[sx || 'any']++; };
+  const opp = sx => sx === 'M' ? 'F' : 'M';
+  const couplesFor = (b, p) => {
+    if (b <= 0) return 0;
+    if (p >= 1) return b;
+    for (let n = b; n < b * 20 + 20; n++) {
+      // P(au moins b réussites sur n)
+      let q = 0, c = 1;
+      for (let i = 0; i <= n; i++) { if (i >= b) q += c * p ** i * (1 - p) ** (n - i); c = c * (n - i) / (i + 1); }
+      if (q >= conf) return n;
+    }
+    return Math.ceil(b / p);
   };
-  const need = (k, q, root) => {
-    prio[k] = Math.max(prio[k] || 0, root);
-    const take = Math.min(avail[k] || 0, q);
-    if (take > 0) { avail[k] -= take; add(allocated, k, take); q -= take; }
-    const tk = Math.min(ster[k] || 0, q);
-    if (tk > 0) { ster[k] -= tk; add(fromSterile, k, tk); q -= tk; }
-    if (q <= 1e-9) return;
-    const t = TYPES[k];
-    if (t.gen === 1) { add(capture, k, q); return; }
+  // recette : celle qui forme le plus de couples (ou de demi-couples) avec le stock, puis la moins chère
+  const formable = ([A, B]) => A === B ? Math.min(has(A, 'M'), has(A, 'F')) : Math.min(has(A, 'M'), has(B, 'F')) + Math.min(has(A, 'F'), has(B, 'M'));
+  const half = ([A, B]) => has(A, 'M') + has(A, 'F') + has(B, 'M') + has(B, 'F');
+  const bestRecipe = k => [...TYPES[k].recipes].sort((x, y) => formable(y) - formable(x) || half(y) - half(x) || (V[x[0]] + V[x[1]]) - (V[y[0]] + V[y[1]]))[0];
+  // Ce qui manque après le stock : chaque accouplement (réussi ou non) laisse deux stériles, qui donnent un clone
+  // de l'un des deux parents. Ces clones n'existent pas encore : ils ne comptent pas dans le stock, mais avec le
+  // clonage ils couvrent environ la moitié des parents qui manquent. On ne prévoit donc qu'une naissance sur deux.
+  const requireCouples = (k, n, root) => {
     const r = recipeOf[k] || (recipeOf[k] = bestRecipe(k));
-    const att = q / pStd(k);
-    add(jobs, k, q); add(attempts, k, att);
-    need(r[0], att * f, root); need(r[1], att * f, root);
+    const [A, B] = r, miss = {};
+    const want = (t, sx) => { prio[t] = Math.max(prio[t] || 0, root); const o = (miss[t] ||= { M: 0, F: 0 }); o[sx]++; };
+    for (let i = 0; i < n; i++) {
+      // 1. un couple complet dans le stock
+      const opts = A === B ? [['M', 'F']] : [['M', 'F'], ['F', 'M']];
+      const full = opts.filter(([x, y]) => has(A, x) && has(B, y)).sort(([x1, y1], [x2, y2]) => (has(A, x2) + has(B, y2)) - (has(A, x1) + has(B, y1)))[0];
+      if (full) { takeM(A, full[0]); takeM(B, full[1]); continue; }
+      // 2. un seul parent en stock : on prévoit son partenaire, du sexe opposé
+      const one = [[A, 'M'], [A, 'F'], [B, 'M'], [B, 'F']].filter(([t, x]) => has(t, x)).sort(([t1, x1], [t2, x2]) => has(t2, x2) - has(t1, x1))[0];
+      if (one) { takeM(one[0], one[1]); want(one[0] === A ? B : A, opp(one[1])); continue; }
+      // 3. rien : les deux parents à prévoir, sexes alternés
+      const sx = i % 2 ? 'F' : 'M';
+      want(A, sx); want(B, opp(sx));
+    }
+    const f = recycle ? 0.5 : 1;
+    for (const [t, o] of Object.entries(miss)) {
+      const d = (demand[t] ||= { M: 0, F: 0, any: 0 });
+      d.M += Math.ceil(o.M * f); d.F += Math.ceil(o.F * f);
+    }
   };
-  for (const k of targets) {
-    if ((jobs[k] || 0) > 0 || (capture[k] || 0) > 0 || (allocated[k] || 0) > 0) continue;
-    need(k, 1, TYPES[k].gen);
+  for (const k of targets) want(k, null, TYPES[k].gen);
+  const gens = [...new Set(types.map(t => t.gen))].sort((a, b) => b - a);
+  for (const g of gens) {
+    const ks = Object.keys(demand).filter(k => TYPES[k].gen === g).sort((a, b) => (prio[b] || 0) - (prio[a] || 0));
+    for (const k of ks) {
+      const d = demand[k];
+      // une cible qui sert aussi de parent : sa naissance est déjà comprise dans celles des parents
+      if (targets.includes(k) && d.M + d.F > 0 && d.any > 0) d.any--;
+      // le stock d'abord (sexe demandé, puis n'importe lequel)
+      for (const sx of ['M', 'F']) while (d[sx] > 0 && has(k, sx)) { takeM(k, sx); d[sx]--; }
+      while (d.any > 0 && (has(k, 'M') || has(k, 'F'))) { takeM(k, has(k, 'M') >= has(k, 'F') ? 'M' : 'F'); d.any--; }
+      const b = d.M + d.F + d.any;
+      if (b <= 0) continue;
+      sexBirths[k] = { M: d.M, F: d.F, any: d.any };
+      if (g === 1) { add(capture, k, b); captureSex[k] = { M: d.M + Math.ceil(d.any / 2), F: d.F + Math.floor(d.any / 2) }; continue; }
+      const n = couplesFor(b, pStd(k));
+      add(jobs, k, b); add(attempts, k, n);
+      requireCouples(k, n, prio[k] || g);
+    }
   }
   // Gen 2 et plus « à garder sous la main » : parents dans n'importe quelle recette d'une cible ou d'un type
   // que le plan fait naître, même si la recette retenue en prend une autre
   const potential = {};
   for (const k of new Set([...targets, ...Object.keys(jobs)])) for (const r of TYPES[k].recipes) for (const x of r) if (TYPES[x].gen >= 2) potential[x] = true;
   // Montures de l'étable à rendre fécondes en priorité : ce qui est réservé, moins ce qui est déjà fécond ou en enclos
+  // montures de l'étable réservées par le plan : celles à rendre fécondes (les lots les prennent en priorité)
   const fromEtable = {};
-  for (const [k, a] of Object.entries(allocated)) {
-    const c = inv[k];
-    const ahead = tot(c?.feconde) + tot(c?.lot);
-    const n = Math.min(tot(c?.etable), Math.max(0, Math.round(a - ahead + 1e-6)));
-    if (n > 0) fromEtable[k] = n;
-  }
-  return { sp, g0, H, targets, jobs, attempts, capture, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, V, opti, L, inv, pStd, potential };
+  for (const m of state.mounts) if (reserved.has(m.id) && m.state === 'fertile' && !m.loc) add(fromEtable, m.type, 1);
+  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, V, opti, L, inv, pStd, potential, reserved, sexBirths };
 }
 
 // ---- Choix des lots -------------------------------------------------------------------------
@@ -642,10 +692,17 @@ export function chooseLots(state, plan, enclosNs) {
         const list = byType[k], want = Math.min(need, list.length, 10 - pick.length);
         const cnt = { ...(sexAhead[k] || { M: 0, F: 0 }) };
         const rem = { M: list.filter(m => m.sex === 'M'), F: list.filter(m => m.sex === 'F') };
+        // montures réservées par le plan d'abord : elles ont le bon sexe pour former les couples prévus
+        const res = list.filter(m => plan.reserved?.has(m.id));
         for (let i = 0; i < want; i++) {
-          const sex = (cnt.M <= cnt.F && rem.M.length) || !rem.F.length ? 'M' : 'F';
-          const m = rem[sex].shift(); if (!m) break;
-          pick.push(m); cnt[sex]++; score += w;
+          let m = res.shift();
+          if (m) { rem[m.sex] = rem[m.sex].filter(x => x !== m); }
+          else {
+            const sex = (cnt.M <= cnt.F && rem.M.length) || !rem.F.length ? 'M' : 'F';
+            m = rem[sex].shift();
+          }
+          if (!m) break;
+          pick.push(m); cnt[m.sex]++; score += w;
         }
         sx[k] = cnt;
         if (pick.length >= 10) break;
@@ -710,7 +767,7 @@ export function pairings(state, plan) {
       const gen = TYPES[c.k].gen;
       const fert = lotCost(s).perMount;
       const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen) });
-      const mk = makinaChoice(oc, sexNeed(state, plan, c.k), animaPrice(s, sp, gen), markupFor(s, gen));
+      const mk = makinaChoice({ ...oc, price: optiPrice(s, sp, gen) }, sexNeed(state, plan, c.k), animaPrice(s, sp, gen), markupFor(s, gen));
       // une seule makina : si l'Animakina rapporte plus, l'Optimakina n'est plus conseillée
       out.push({ target: c.k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
       progress = true;
@@ -730,7 +787,7 @@ export const childrenOf = (a, b) => CHILDREN_OF[pairId(a, b)] || [];
 // Toutes les paires sont renvoyées, les utiles d'abord (useful), pour pouvoir expliquer pourquoi rien n'est conseillé.
 export function cloneSuggestions(state, plan) {
   const sp = plan.sp;
-  const demand = k => (plan.jobs[k] || 0) + (plan.capture[k] || 0) + (plan.fromSterile?.[k] || 0);
+  const demand = k => (plan.jobs[k] || 0) + (plan.capture[k] || 0);
   const useful = k => (demand(k) > 1e-6 ? plan.V[k] || 1 : 0);
   const st = state.mounts.filter(m => m.state === 'sterile' && !m.loc && TYPES[m.type]?.sp === sp);
   const byGen = {};

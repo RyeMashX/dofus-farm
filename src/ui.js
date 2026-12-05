@@ -256,7 +256,7 @@ function coupleBlock(cp, i, c) {
   const k = v => kamas(Math.round(v));
   // décision : une seule makina par accouplement. Optimakina (réussite) ou Animakina (sexe du bébé), la plus rentable
   const mk = cp.makina || {}, need = mk.need, sx = x => x === 'F' ? 'femelle' : 'mâle';
-  const needTxt = need ? `partenaire pour le ${esc(tname(need.child))} : ${esc(tname(need.partner))}, que tu n'as qu'en ${need.partnerSex === 'M' ? 'mâle' : 'femelle'}` : '';
+  const needTxt = !need ? '' : need.why ? esc(need.why) : `partenaire pour le ${esc(tname(need.child))} : ${esc(tname(need.partner))}, que tu n'as qu'en ${need.partnerSex === 'M' ? 'mâle' : 'femelle'}`;
   const optiC = cp.price == null ? '' : `<span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">Optimakina : prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.price < cp.saving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
   const animaC = need && mk.animaPrice != null ? `<span class="cp-c" title="Gain = réussite ${pc(cp.p0)} × ½ (mauvais sexe) × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))}) × (1 + ${cp.markup ?? 0} % de pénibilité)">Animakina : prix ${fmtInt(Math.round(mk.animaPrice))} <span class="muted">${mk.animaPrice < mk.animaSaving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(mk.animaSaving))}</span>` : '';
   const why = mk.pick === 'anima' ? `<span class="cp-v ok">Animakina conseillée : ${sx(need.sex)}</span><span class="cp-c why">${needTxt}</span>${animaC}`
@@ -696,7 +696,7 @@ function viewLignees(c) {
   const created = TYPES_BY_SP[sp].filter(t => (S.created || {})[t.key]).length;
   return `<div class="card"><h2>Cibles actuelles</h2>
     <p class="note">Les types pas encore créés des générations ${p.g0} à ${p.g0 + p.H - 1} (horizon réglable dans ⚙). Collection : ${created}/${TYPES_BY_SP[sp].length}. Niveau prévu en sortie de lot : ${p.L}.</p>
-    <p class="note">Déplie une cible pour voir le chemin jusqu'aux montures disponibles. Les quantités tiennent compte des échecs (probabilité ${pct(prob(p.L, p.L, false))} sans Optimakina, ${pct(prob(p.L, p.L, true))} avec).</p></div>`
+    <p class="note">Déplie une cible pour voir le chemin jusqu'aux montures disponibles. Les quantités comptent en couples (un mâle et une femelle des bons types) et prévoient assez d'essais pour réussir chaque naissance avec ${pct(p.conf)} de chances (réglable dans ⚙), avec une réussite de ${pct(prob(p.L, p.L, false))} sans Optimakina, ${pct(prob(p.L, p.L, true))} avec. Les stériles ne comptent pas comme stock ; les clones à venir couvrent environ la moitié des parents manquants.</p></div>`
     + gens.map(g => `<div class="card"><h3 class="gh">${gsq(g)}Génération ${g}</h3>${byGen[g].map(k => nodeHtml(tree(p, S, k), true)).join('')}</div>`).join('')
     + laterGens(p, sp, gens.length ? Math.max(...gens) : 0);
 }
@@ -721,15 +721,13 @@ function viewCapture(c) {
     const inv = p.inv[k];
     const have = inv ? inv.etable.M + inv.etable.F + inv.lot.M + inv.lot.F + inv.feconde.M + inv.feconde.F : 0;
     const need = Math.ceil((p.capture[k] || 0) - 1e-6);
-    const hM = inv ? inv.etable.M + inv.lot.M + inv.feconde.M : 0, hF = have - hM;
-    let nM = Math.max(0, Math.ceil((have + need) / 2) - hM), nF = Math.max(0, Math.ceil((have + need) / 2) - hF);
-    while (nM + nF > need) { if (nM >= nF && nM > 0) nM--; else nF--; }
-    while (nM + nF < need) { if (hM + nM <= hF + nF) nM++; else nF++; }
+    // le plan dit de quel sexe il manque des montures (pour former ses couples)
+    const nM = p.captureSex?.[k]?.M || 0, nF = Math.max(0, need - nM);
     return { k, col, need, nM, nF, have, created: !!(S.created || {})[k], prio: p.prio[k] || 0 };
   }).sort((a, b) => b.need - a.need);
   const total = needs.reduce((s, n) => s + n.need, 0);
   const sum = `<div class="card"><h2>À capturer</h2>
-    <p class="note">Pour les cibles des générations ${p.g0 ?? '-'} à ${(p.g0 ?? 0) + p.H - 1}, en comptant les échecs prévus. À droite, le nombre à capturer par sexe : le partage rééquilibre ta réserve.</p>
+    <p class="note">Pour les cibles des générations ${p.g0 ?? '-'} à ${(p.g0 ?? 0) + p.H - 1}, en comptant les échecs prévus. À droite, le nombre à capturer par sexe : celui qui manque pour former les couples prévus.</p>
     <div class="tiles">${needs.map(n => mtile(n.k, n.need ? `${sexN(n.nF, 'F')}${sexN(n.nM, 'M')}` : '<span class="ok small">✓</span>', n.need ? '' : 'dim', '', `${n.have} en réserve`)).join('')}</div>
     <p class="note">Total : <b>${total}</b> montures, soit environ <b>${Math.ceil(total / bestNet(S.settings, sp).mounts)}</b> × ${esc(bestNet(S.settings, sp).label)}.</p></div>`;
   const scanCard = `<div class="card"><h2>Après une session de capture</h2><p class="note">Le plus simple : scanne la réserve de l'étable (12 captures du panneau de filtres). L'outil se met à jour tout seul.</p><div class="row"><button class="primary small" data-act="scanStart" data-mode="reserve">Scanner la réserve · 12</button></div></div>`;
@@ -867,6 +865,8 @@ function viewSettings() {
     <div class="row"><label>Niveau d'éleveur ${setInp('breederLevel', L, '', '', 'int')}</label>
       <span class="muted small">${enclosFromLevel(L)} enclos · filets : ${NETS.filter(n => L >= n.level).map(n => NET_SHORT[n.k].toLowerCase()).join(', ')}</span></div>
     <div class="row"><label>Horizon des cibles <select data-set="horizon" data-kind="int">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.horizon ? 'selected' : ''}>${n}</option>`).join('')}</select> générations</label></div>
+    <div class="row"><label title="Pour chaque naissance voulue, l'outil prépare assez de couples pour y arriver avec cette probabilité, échecs compris">Confiance du plan <select data-set="planConf" data-kind="num">${[[0.6, '60 %'], [0.7, '70 %'], [0.8, '80 %'], [0.9, '90 %'], [0.95, '95 %']].map(([x, l]) => `<option value="${x}" ${Math.abs(x - (s.planConf ?? 0.8)) < 1e-6 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <span class="muted small">plus haut : plus de couples préparés d'avance, moins d'attente après un échec</span></div>
     </div>`;
   const intro = `<div class="card steps-intro"><h2>Prix des montures et Optimakina</h2>
     <p class="muted">L'outil estime ce que coûte chaque monture et s'il vaut la peine d'utiliser une Optimakina, en trois étapes qui s'enchaînent. Chaque champ s'enregistre dès qu'il change ; un résultat calculé peut être écrasé (crayon) puis rétabli (flèche).</p>

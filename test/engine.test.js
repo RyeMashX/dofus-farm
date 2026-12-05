@@ -302,21 +302,31 @@ test('Fait : la jauge reçoit les carburants entiers versés (Minuscule = 2 000)
   assert.equal(s.enclos[0].sim.g.M, 20000);
 });
 
-test('recyclage : les besoins en parents et en captures sont divisés par 2, un stérile vaut un demi-clone', async () => {
+test('plan en couples : sexes, confiance, stériles hors stock, clones à venir', async () => {
   const { newState } = await import('../src/store.js');
-  const s = newState();
-  s.created = { 'muldo:Doré': 1, 'muldo:Roux': 1, 'muldo:Indigo': 1, 'muldo:Ebène': 1, 'muldo:Orchidée': 1, 'muldo:Pourpre': 1 };
+  const s = newState(); let id = 1;
+  const { TYPES } = await import('../src/data.js');
+  for (const k of Object.keys(TYPES)) if (TYPES[k].sp === 'muldo' && TYPES[k].gen <= 2) s.created[k] = 1;
+  s.created['muldo:Amande'] = 1;     // seule cible : le Roux
   s.settings.horizon = 1;
-  const on = buildPlan(s);
-  const off = buildPlan({ ...s, settings: { ...s.settings, recycle: false } });
-  const cap = p => Object.values(p.capture).reduce((a, b) => a + b, 0);
-  assert.ok(Math.abs(cap(on) - cap(off) / 2) < 1e-6);
-  assert.equal(on.attempts['muldo:Doré|Pourpre'], off.attempts['muldo:Doré|Pourpre']);
-  // deux stériles en stock couvrent un demi + un demi
-  const k = Object.keys(off.capture)[0];
-  s.mounts.push({ id: 1, type: k, sex: 'M', state: 'sterile', loc: 0, level: 1 }, { id: 2, type: k, sex: 'F', state: 'sterile', loc: 0, level: 1 });
-  const on2 = buildPlan(s);
-  assert.ok(Math.abs((on.capture[k] || 0) - (on2.capture[k] || 0) - 1) < 1e-6);
+  const add = (type, sex, state = 'feconde') => s.mounts.push({ id: id++, type: 'muldo:' + type, sex, state, loc: 0, level: 100, band: 3 });
+  // comme chez Charles : Doré et Pourpre tous mâles, Doré et Indigo : 2 mâles et 1 femelle
+  add('Doré|Pourpre', 'M'); add('Doré|Pourpre', 'M'); add('Doré|Pourpre', 'M');
+  add('Doré|Indigo', 'M'); add('Doré|Indigo', 'M'); add('Doré|Indigo', 'F');
+  s.nextId = id;
+  const plan = buildPlan(s);
+  assert.deepEqual(plan.recipeOf['muldo:Roux'], ['muldo:Doré|Pourpre', 'muldo:Doré|Indigo']);
+  // 1 Roux à 80 % de confiance : le plus petit n tel que 1 − (1 − p)^n ≥ 0,8 (et non 1,7 parent « en moyenne »)
+  const p = plan.pStd('muldo:Roux');
+  let n = 1; while (1 - (1 - p) ** n < 0.8) n++;
+  assert.equal(plan.attempts['muldo:Roux'], n);
+  // un seul couple formable (DP ♂ × DI ♀) : l'autre DP ♂ attend une femelle Doré et Indigo
+  assert.ok(plan.sexBirths['muldo:Doré|Indigo'].F >= 1);
+  // il faut donc faire naître des Doré et Indigo : un accouplement Doré × Indigo est prévu
+  assert.ok(plan.attempts['muldo:Doré|Indigo'] >= 1);
+  // des stériles ne comptent pas comme stock
+  s.mounts.push({ id: id++, type: 'muldo:Doré|Indigo', sex: 'F', state: 'sterile', loc: 0, level: 1 });
+  assert.equal(buildPlan(s).attempts['muldo:Doré|Indigo'], plan.attempts['muldo:Doré|Indigo']);
 });
 
 test('une jauge ne baisse plus quand toutes les montures sont au maximum', async () => {
@@ -391,17 +401,20 @@ test('Animakina : sexe utile et choix d\'une seule makina', async () => {
   const { sexNeed, makinaChoice } = await import('../src/engine.js');
   const { TYPES } = await import('../src/data.js');
   const s = newState(); let id = 1;
-  for (const k of Object.keys(TYPES)) if (TYPES[k].sp === 'muldo' && TYPES[k].gen === 1) s.created[k] = 1;
-  s.created['muldo:Doré|Indigo'] = 1;
-  s.mounts.push({ id: id++, type: 'muldo:Doré|Indigo', sex: 'M', state: 'fertile', level: 1, loc: 0, band: 3 });
+  for (const k of Object.keys(TYPES)) if (TYPES[k].sp === 'muldo' && TYPES[k].gen <= 2) s.created[k] = 1;
+  s.created['muldo:Amande'] = 1;                         // seule cible : le Roux
+  s.settings.horizon = 1; s.settings.planConf = 0.5;     // un seul couple prévu
+  s.mounts.push({ id: id++, type: 'muldo:Doré|Indigo', sex: 'M', state: 'feconde', level: 100, loc: 0, band: 3 });
   s.nextId = id;
   const plan = buildPlan(s);
-  // le Roux peut se faire avec Doré et Orchidée × Doré et Indigo, qui n'existe qu'en mâle : il faut une femelle
-  const need = sexNeed(s, plan, 'muldo:Doré|Orchidée');
-  assert.equal(need.sex, 'F'); assert.equal(need.partner, 'muldo:Doré|Indigo');
-  // dès qu'une femelle Doré et Orchidée existe, plus rien n'est imposé
-  s.mounts.push({ id: id++, type: 'muldo:Doré|Orchidée', sex: 'F', state: 'fertile', level: 1, loc: 0, band: 3 });
-  assert.equal(sexNeed(s, plan, 'muldo:Doré|Orchidée'), null);
+  // le Roux se fait avec Doré et Indigo (un mâle) × un autre gen 2 : il faut une femelle de l'autre parent
+  assert.ok(plan.recipeOf['muldo:Roux'].includes('muldo:Doré|Indigo'));
+  const other = plan.recipeOf['muldo:Roux'].find(x => x !== 'muldo:Doré|Indigo');
+  const need = sexNeed(s, plan, other);
+  assert.equal(need.sex, 'F');
+  // dès qu'une femelle de cet autre parent existe, plus rien n'est imposé
+  s.mounts.push({ id: id++, type: other, sex: 'F', state: 'fertile', level: 1, loc: 0, band: 3 });
+  assert.equal(sexNeed(s, buildPlan(s), other), null);
   // une seule makina : la plus rentable
   const oc = { use: true, saving: 3000, price: 2500, p0: 0.6, redo: 40000 };
   assert.equal(makinaChoice(oc, need, 4000, 0).pick, 'anima');      // gain 12 000 − 4 000 > 3 000 − 2 500
