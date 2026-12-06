@@ -730,3 +730,13 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .op-h5 .mki { color: var(--accent); }
 .mk-i { display: inline-flex; color: var(--accent); margin-left: 4px; }
 .op-scroll { overflow-x: auto; } .op-in { min-width: 860px; }
+.cp-reco { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
+.cp-rec { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; border-radius: 7px; padding: 4px 10px; border: 1px solid var(--line); }
+.cp-rec .mki { width: 16px; height: 16px; }
+.cp-rec.opti, .cp-rec.anima { border-color: var(--accent); color: var(--accent); background: #2e2712; }
+.cp-rec.none { color: var(--text); background: #2a2d35; }
+.cp-p { font-size: 13px; font-variant-numeric: tabular-nums; } .cp-p .muted { font-size: 12px; }
+.cp-why { margin: 2px 0 8px; font-size: 12px; }
+.cp-why > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
+.cp-why p { margin: 5px 0; line-height: 1.45; } .cp-why .mki { color: var(--accent); margin-right: 4px; }
+.ok-t { color: #6fcf86; font-weight: 700; } .no-t { color: var(--muted); font-weight: 700; }

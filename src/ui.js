@@ -259,21 +259,26 @@ function coupleBlock(cp, i, c) {
   const k = v => kamas(Math.round(v));
   // décision : une seule makina par accouplement. Optimakina (réussite) ou Animakina (sexe du bébé), la plus rentable
   const mk = cp.makina || {}, need = mk.need, sx = x => x === 'F' ? 'femelle' : 'mâle';
-  const needTxt = need ? esc(need.why) : '';
-  const optiC = cp.price == null ? '' : `<span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">Optimakina : prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.price < cp.saving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
-  const animaC = need && mk.animaPrice != null ? `<span class="cp-c" title="Gain = réussite ${pc(cp.p0)} × ½ (mauvais sexe) × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))}) × (1 + ${cp.markup ?? 0} % de pénibilité)">Animakina : prix ${fmtInt(Math.round(mk.animaPrice))} <span class="muted">${mk.animaPrice < mk.animaSaving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(mk.animaSaving))}</span>` : '';
-  const why = mk.pick === 'anima' ? `<span class="cp-v ok">Animakina conseillée : ${sx(need.sex)}</span><span class="cp-c why">${needTxt}</span>${animaC}`
-    : mk.pick === 'opti' ? `<span class="cp-v ok">Optimakina conseillée</span>${optiC}${animaC}`
-    : cp.p0 >= 1 && !need ? '<span class="cp-v na">Déjà 100 %</span>'
-    : cp.price == null && !need ? `<span class="cp-v na" title="Renseigne son prix dans ⚙">Prix de la makina inconnu</span>`
-    : `<span class="cp-v no">Sans makina</span>${need ? `<span class="cp-c why">Sexe utile : ${sx(need.sex)} (${needTxt})</span>` : ''}${optiC}${animaC}`;
+  const net = (g, p2) => Math.round(g - p2);
+  const optiOk = cp.price != null && cp.p0 < 1, animaOk = need && mk.animaPrice != null;
+  // une seule recommandation : rien, Optimakina ou Animakina, avec la réussite qui en découle
+  const rec = mk.pick === 'anima' ? `<span class="cp-rec anima">${ANIMA_ICO}Animakina <b class="sex-${need.sex}">${sx(need.sex)}</b></span><span class="cp-p">${pc(cp.p0)} de réussite</span>`
+    : mk.pick === 'opti' ? `<span class="cp-rec opti">${OPTI_ICO}Optimakina</span><span class="cp-p">${pc(cp.p1)} de réussite <span class="muted">au lieu de ${pc(cp.p0)}</span></span>`
+    : `<span class="cp-rec none">Sans makina</span><span class="cp-p">${pc(cp.p0)} de réussite</span>`;
+  // le pourquoi, replié
+  const lines = [];
+  if (cp.p0 >= 1) lines.push('Réussite déjà à 100 % : l\'Optimakina ne sert à rien.');
+  else if (cp.price == null) lines.push('Optimakina : prix inconnu, renseigne-le dans ⚙.');
+  else lines.push(`${OPTI_ICO}<b>Optimakina</b> : réussite ${pc(cp.p0)} → ${pc(cp.p1)}. Gain ${fmtInt(Math.round(cp.saving))} <span class="muted">(+${Math.round(cp.dp * 100)} points × ${k(cp.redo)} pour refaire un ${esc(tname(cp.target))} × (1 + ${cp.markup ?? 0} % de pénibilité))</span>, prix ${fmtInt(Math.round(cp.price))} : ${cp.price < cp.saving ? `<span class="ok-t">rentable (+${fmtInt(net(cp.saving, cp.price))})</span>` : '<span class="no-t">pas rentable</span>'}.`);
+  const ms = c?.plan?.missSex?.[cp.target];
+  if (!need) lines.push(`${ANIMA_ICO}<b>Animakina</b> : inutile, ${ms && ms.F && ms.M ? `il manque encore ${ms.F} femelle${ms.F > 1 ? 's' : ''} et ${ms.M} mâle${ms.M > 1 ? 's' : ''} ${esc(tname(cp.target))} : chaque bébé sert, quel que soit son sexe` : `le plan n'attend plus de ${esc(tname(cp.target))} d'un sexe précis`}.`);
+  else if (mk.animaPrice == null) lines.push(`${ANIMA_ICO}<b>Animakina</b> : ${esc(need.why)}. Prix inconnu, renseigne-le dans ⚙.`);
+  else lines.push(`${ANIMA_ICO}<b>Animakina</b> : ${esc(need.why)}. Gain ${fmtInt(Math.round(mk.animaSaving))} <span class="muted">(réussite ${pc(cp.p0)} × ½ × ${k(cp.redo)} × (1 + ${cp.markup ?? 0} %))</span>, prix ${fmtInt(Math.round(mk.animaPrice))} : ${mk.animaPrice < mk.animaSaving ? `<span class="ok-t">rentable (+${fmtInt(net(mk.animaSaving, mk.animaPrice))})</span>` : '<span class="no-t">pas rentable</span>'}.`);
+  if (optiOk && animaOk && cp.price < cp.saving && mk.animaPrice < mk.animaSaving) lines.push(`Les deux sont rentables mais une seule makina par accouplement : on garde celle qui rapporte le plus, l'${mk.pick === 'anima' ? 'Animakina' : 'Optimakina'}.`);
   return `<div class="cp">
     <div class="cp-line">${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
-    <div class="cp-stats">
-      <div class="ps ${cp.use ? '' : 'on'}"><span>Sans makina</span><b>${pc(cp.p0)}</b></div>
-      <div class="ps ${cp.use ? 'on' : ''}"><span>Avec Optimakina</span><b>${pc(cp.p1)}</b></div>
-      <div class="cp-dec">${why}</div>
-    </div>
+    <div class="cp-reco">${rec}</div>
+    <details class="cp-why"><summary>Pourquoi ?</summary>${lines.map(l => `<p>${l}</p>`).join('')}</details>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
     ${open ? mateForm(cp.a, cp.b, cp.target, cp.use, mk.pick === 'anima' ? need.sex : need?.sex) : ''}</div>`;
 }
