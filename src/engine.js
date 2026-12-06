@@ -602,7 +602,17 @@ export function buildPlan(state) {
   // recette : celle qui forme le plus de couples (ou de demi-couples) avec le stock, puis la moins chère
   const formable = ([A, B]) => A === B ? Math.min(has(A, 'M'), has(A, 'F')) : Math.min(has(A, 'M'), has(B, 'F')) + Math.min(has(A, 'F'), has(B, 'M'));
   const half = ([A, B]) => has(A, 'M') + has(A, 'F') + has(B, 'M') + has(B, 'F');
-  const bestRecipe = k => [...TYPES[k].recipes].sort((x, y) => formable(y) - formable(x) || half(y) - half(x) || (V[x[0]] + V[x[1]]) - (V[y[0]] + V[y[1]]))[0];
+  // « faisabilité » d'un type avec le stock actuel, en descendant les recettes : 1 s'il est en stock, sinon
+  // la meilleure de ses recettes (la moyenne de ses deux parents, un peu moins à chaque génération descendue).
+  // Ainsi, sans aucun gen 2, un Roux passera par Doré et Pourpre × Doré et Ebène si tu n'as pas d'Indigo.
+  const ready = (x, d, seen = new Set()) => {
+    if (has(x, 'M') + has(x, 'F') > 0) return 1;
+    if (TYPES[x].gen === 1 || d <= 0 || seen.has(x)) return 0;
+    const s2 = new Set(seen).add(x);
+    return 0.9 * Math.max(0, ...TYPES[x].recipes.map(([A, B]) => (ready(A, d - 1, s2) + ready(B, d - 1, s2)) / 2));
+  };
+  const feas = ([A, B]) => ready(A, 3) + ready(B, 3);
+  const bestRecipe = k => [...TYPES[k].recipes].sort((x, y) => formable(y) - formable(x) || half(y) - half(x) || feas(y) - feas(x) || (V[x[0]] + V[x[1]]) - (V[y[0]] + V[y[1]]))[0];
   // Ce qui manque après le stock : chaque accouplement (réussi ou non) laisse deux stériles, qui donnent un clone
   // de l'un des deux parents. Ces clones n'existent pas encore : ils ne comptent pas dans le stock, mais avec le
   // clonage ils couvrent environ la moitié des parents qui manquent. On ne prévoit donc qu'une naissance sur deux.

@@ -469,3 +469,17 @@ test('mise en place d\'un lot : la jauge XP ne reçoit qu\'une fois ce qui est v
   const s2 = act(s, 'startLot', { n: 1, band: 2, ids: [1] }, t0);          // sans saisie : la recharge proposée
   assert.ok(s2.enclos[0].xpGauge > 50000);
 });
+
+test('recette : sans gen 2 en stock, le plan passe par les parents faisables avec les gen 1 qu\'on a', async () => {
+  const { newState } = await import('../src/store.js');
+  const { TYPES } = await import('../src/data.js');
+  const s = newState(); let id = 1;
+  for (const k of Object.keys(TYPES)) if (TYPES[k].sp === 'muldo' && TYPES[k].gen <= 2) s.created[k] = 1;
+  s.created['muldo:Amande'] = 1; s.settings.horizon = 1;      // seule cible : le Roux
+  // des Doré, Pourpre et Ebène, aucun Indigo, aucune gen 2
+  for (const c of ['Doré', 'Pourpre', 'Ebène']) for (const sex of ['M', 'F', 'M', 'F']) s.mounts.push({ id: id++, type: 'muldo:' + c, sex, state: 'feconde', loc: 0, level: 100, band: 3 });
+  s.nextId = id;
+  const plan = buildPlan(s);
+  assert.deepEqual([...plan.recipeOf['muldo:Roux']].sort(), ['muldo:Doré|Ebène', 'muldo:Doré|Pourpre']);
+  assert.ok(!plan.capture['muldo:Indigo']);
+});
