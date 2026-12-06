@@ -718,3 +718,4 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .hz.off { color: var(--muted); opacity: .55; }
 .st-more { border-left: 2px solid var(--line); padding-left: 10px; margin: 6px 0; } .st-more p { margin: 4px 0; }
 .kp.kp-ok b { color: #6fcf86; }
+.sb-stock { background: #3f9d55; } .sb-both { background: #3d7fc4; } .sb-one { background: #c08a22; } .sb-none { background: #4a4e58; }

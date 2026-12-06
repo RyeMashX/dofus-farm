@@ -850,7 +850,7 @@ const usedIn = (k, g0, g1) => (S.matings || []).reduce((n, m) => {
   return g >= g0 && g <= g1 ? n + (m.a === k) + (m.b === k) : n;
 }, 0);
 // barre : déjà utilisées, puis ton stock par statut, puis ce qui manque
-const SB = [['used', 'déjà utilisée'], ['pret', 'féconde'], ['enclos', 'en enclos'], ['etable', 'en étable'], ['naitre', 'à faire naître ou à capturer']];
+const SB = [['used', 'déjà utilisée'], ['stock', 'en stock'], ['both', 'les deux parents en stock'], ['one', 'un seul parent en stock'], ['none', 'aucun parent en stock, ou à capturer']];
 function viewStrategie(c) {
   const p = c.plan, sp = p.sp, g1 = p.g0 + p.H - 1;
   const rows = TYPES_BY_SP[sp].filter(t => (p.jobs[t.key] || 0) > 0 || (p.capture[t.key] || 0) > 0 || p.targets.includes(t.key));
@@ -866,22 +866,39 @@ function viewStrategie(c) {
     const used = usedIn(k, p.g0, g1);
     const rest = uses.reduce((s2, [, n]) => s2 + n, 0) || (isT ? 1 : 0);
     const res = S.mounts.filter(m => m.type === k && p.reserved?.has(m.id));
-    const by = { used, pret: 0, enclos: 0, etable: 0 };
-    for (const m of res) by[stOfM(m)]++;
-    const missing = Math.max(0, rest - res.length);
-    by.naitre = missing;
-    // sexe de ce qui manque : places du plan par sexe, moins ton stock réservé de ce sexe
+    // places du plan par sexe (une par couple où il sert de parent) ; une cible de la dernière génération
+    // visée compte pour une monture de sexe indifférent
     const slots = { M: 0, F: 0 };
     for (const list of Object.values(p.couples || {})) for (const x of list) {
       if (x.r[0] === k && x.sa) slots[x.sa]++;
       if (x.r[1] === k && x.sb) slots[x.sb]++;
     }
-    const mx = { F: Math.max(0, slots.F - res.filter(m => m.sex === 'F').length), M: Math.max(0, slots.M - res.filter(m => m.sex === 'M').length) };
-    const sexOk = missing && mx.F + mx.M === missing;
-    const bar = `<div class="stbar">${SB.map(([s, l]) => by[s] ? `<i class="sb-${s}" style="flex:${by[s]}" title="${by[s]} ${l}"></i>` : '').join('')}</div>`;
+    const anyN = rest - slots.M - slots.F;
+    const have = { F: res.filter(m => m.sex === 'F').length, M: res.filter(m => m.sex === 'M').length };
+    const mx = { F: Math.max(0, slots.F - have.F), M: Math.max(0, slots.M - have.M) };
+    mx.any = Math.max(0, anyN - Math.max(0, have.F - slots.F) - Math.max(0, have.M - slots.M));
+    const missing = mx.F + mx.M + mx.any;
+    // ce qui manque, selon qu'on est proche de l'obtenir : les deux parents en stock, un seul, aucun
+    // (réparti comme les accouplements prévus pour ce type) ; une gen 1 se capture
+    const by = { used, stock: rest - missing, both: 0, one: 0, none: 0 };
+    if (t.gen === 1) by.none = missing;
+    else if (missing) {
+      const cls = { both: 0, one: 0, none: 0 };
+      for (const x of cs) cls[x.a != null && x.b != null ? 'both' : x.a != null || x.b != null ? 'one' : 'none']++;
+      const tot = cls.both + cls.one + cls.none;
+      if (!tot) by.none = missing;
+      else {
+        const raw = ['both', 'one', 'none'].map(c2 => [c2, missing * cls[c2] / tot]);
+        for (const [c2, r] of raw) by[c2] = Math.floor(r);
+        let left = missing - raw.reduce((n, [c2]) => n + by[c2], 0);
+        for (const [c2] of [...raw].sort((x, y) => (y[1] % 1) - (x[1] % 1))) if (left > 0 && raw.find(z => z[0] === c2)[1] % 1) { by[c2]++; left--; }
+      }
+    }
+    const bar = `<div class="stbar">${SB.map(([s2, l]) => by[s2] ? `<i class="sb-${s2}" style="flex:${by[s2]}" title="${by[s2]} ${s2 === 'none' ? (t.gen === 1 ? 'à capturer' : 'sans parent en stock') : l}"></i>` : '').join('')}</div>`;
     const cap1 = t.gen === 1, make = cap1 ? (p.capture[k] || 0) : (p.jobs[k] || 0);
-    const kpis = `<span class="kp" title="Montures de ce type pour les générations ${p.g0} à ${g1} : une par accouplement où elle sert de parent${isT ? ', ou une pour la cible elle-même' : ''}, en comptant celles déjà utilisées"><b>${used + rest}</b> nécessaire${used + rest > 1 ? 's' : ''}</span>
-      <span class="kp${missing ? '' : ' kp-ok'}" title="${missing ? `Nécessaires, moins celles déjà utilisées (${used}) et ton stock (${res.length}).${p.recycle && make < missing ? ` Le clonage des parents en rendra environ la moitié : ${make} ${cap1 ? 'captures' : `naissances (${cs.length} accouplements)`} prévues.` : ''}` : 'Tout est déjà là'}"><b>${missing}</b> ${cap1 ? 'à capturer' : 'à faire naître'}${sexOk ? ` <span class="kx"><b class="sex-F">${mx.F}♀</b> <b class="sex-M">${mx.M}♂</b></span>` : ''}</span>`;
+    const sexes = missing ? ` <span class="kx">${mx.F ? `<b class="sex-F">${mx.F}♀</b> ` : ''}${mx.M ? `<b class="sex-M">${mx.M}♂</b> ` : ''}${mx.any ? `<b class="muted" title="Sexe indifférent">${mx.any}⚥</b>` : ''}</span>` : '';
+    const kpis = `<span class="kp" title="Montures de ce type pour les générations ${p.g0} à ${g1} : une par accouplement où elle sert de parent${isT && anyN ? ', et une pour la cible elle-même' : ''}, en comptant celles déjà utilisées"><b>${used + rest}</b> nécessaire${used + rest > 1 ? 's' : ''}</span>
+      <span class="kp${missing ? '' : ' kp-ok'}" title="${missing ? `Nécessaires, moins celles déjà utilisées (${used}) et ton stock (${rest - missing}).${p.recycle && make < missing ? ` Le clonage des parents en rendra environ la moitié : ${make} ${cap1 ? 'captures' : `naissances (${cs.length} accouplements)`} prévues.` : ''}` : 'Tout est déjà là'}"><b>${missing}</b> manquant${missing > 1 ? 's' : ''}${sexes}</span>`;
     const recs = Object.entries(p.recipesUsed?.[k] || {}).sort((a, b) => b[1] - a[1]);
     const recBlock = ([r, n]) => {
       const [A, B] = r.split('+'), list = cs.filter(x => x.r.join('+') === r);
@@ -908,7 +925,7 @@ function viewStrategie(c) {
     <div class="hz-row">${strip}</div>
     <p class="note">Objectif : générations <b>${p.g0} à ${g1}</b>. Clique un type pour voir à quoi il sert.</p>
     ${ui.open === 'st-info' ? `<div class="note st-more"><p>L'outil vise les ${p.H} générations à partir de la première pas encore complète (horizon réglable dans ⚙). Un type déjà obtenu peut rester dans la liste : il sert encore de parent pour la suite. Quand la génération ${p.g0} sera complète, l'objectif passera à ${p.g0 + 1} à ${g1 + 1} et les montures utilisées pour la génération ${p.g0} ne compteront plus.</p>
-    <p><b>Nécessaires</b> : montures de ce type pour les générations visées, y compris celles déjà utilisées comme parent. <b>À faire naître</b> ou <b>à capturer</b> : ce qui manque une fois retirées les déjà utilisées et ton stock. Les montures en trop ne sont pas comptées.</p></div>` : ''}
+    <p><b>Nécessaires</b> : montures de ce type pour les générations visées, y compris celles déjà utilisées comme parent. Une cible qui sert ensuite de parent ne compte pas une fois de plus : seules les cibles de la dernière génération visée comptent pour une. <b>Manquantes</b> : ce qui reste une fois retirées les déjà utilisées et ton stock ; les montures en trop ne sont pas comptées. La barre range les manquantes selon les accouplements prévus pour les obtenir : les deux parents déjà en stock, un seul, ou aucun.</p></div>` : ''}
     ${legend}</div>`;
   return intro + gens.map(g => `<div class="card"><h3 class="gh">${gsq(g)}${g === 1 ? 'Captures' : `Génération ${g}`}<span class="muted small">${byG[g].length} type${byG[g].length > 1 ? 's' : ''}</span></h3>${byG[g].sort((a, b) => (p.jobs[b] || p.capture[b] || 0) - (p.jobs[a] || p.capture[a] || 0)).map(row).join('')}</div>`).join('');
 }
