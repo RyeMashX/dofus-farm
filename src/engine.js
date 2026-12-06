@@ -584,7 +584,9 @@ export function buildPlan(state) {
     ((pool[m.type] ||= { M: [], F: [] })[m.sex] ||= []).push(m);
   }
   const has = (k, sx) => (pool[k]?.[sx]?.length || 0);
-  const takeM = (k, sx) => { const m = pool[k][sx].shift(); reserved.add(m.id); add(allocated, k, 1); return m; };
+  // `late` : pour un couple dont le partenaire reste à faire naître, l'accouplement est loin : on prend la monture
+  // la moins prête (étable) et on laisse les fécondes aux accouplements faisables tout de suite
+  const takeM = (k, sx, late = false) => { const m = late ? pool[k][sx].pop() : pool[k][sx].shift(); reserved.add(m.id); add(allocated, k, 1); return m; };
   const demand = {};                                     // k -> { M, F, any } : naissances ou captures à prévoir
   const want = (k, sx, root) => { prio[k] = Math.max(prio[k] || 0, root); (demand[k] ||= { M: 0, F: 0, any: 0 })[sx || 'any']++; };
   const opp = sx => sx === 'M' ? 'F' : 'M';
@@ -619,24 +621,37 @@ export function buildPlan(state) {
   // Chaque couple choisit sa recette : toutes les recettes d'un type sont permises (un Roux peut se faire avec
   // Doré et Pourpre × Doré et Indigo, Doré et Orchidée × Doré et Ebène, etc.). D'abord un couple complet déjà en
   // stock, puis un parent en stock dont on prévoit le partenaire, sinon la recette la moins chère.
-  const recipesUsed = {};
+  const recipesUsed = {}, couples = {}, usedFor = {}, deferred = [];
+  // état d'un parent dans un couple prévu : prêt (féconde), en enclos, dans l'étable (à rendre féconde), à faire naître
+  const stOf = m => m ? (m.state === 'feconde' ? 'pret' : m.loc ? 'enclos' : 'etable') : 'naitre';
+  const worst = (a, b) => ['naitre', 'etable', 'enclos', 'pret'].find(x => x === a || x === b);
   const requireCouples = (k, n, root) => {
     const miss = {}, used = (recipesUsed[k] ||= {});
     const want = (t, sx) => { prio[t] = Math.max(prio[t] || 0, root); const o = (miss[t] ||= { M: 0, F: 0 }); o[sx]++; };
-    const note = r => { const key = r.join('+'); used[key] = (used[key] || 0) + 1; };
+    // à quoi servira chaque parent : un couple de k = une monture de chaque parent
+    const note = (r, ma = null, mb = null, sa = null, sb = null) => {
+      const key = r.join('+'); used[key] = (used[key] || 0) + 1;
+      for (const t of r) add((usedFor[t] ||= {}), k, 1);
+      (couples[k] ||= []).push({ r, a: ma?.id ?? null, b: mb?.id ?? null, sa, sb, st: worst(stOf(ma), stOf(mb)) });
+    };
     for (let i = 0; i < n; i++) {
       const rs = TYPES[k].recipes;
       // 1. un couple complet dans le stock, la recette où il reste le plus de montures
       const fulls = rs.flatMap(([A, B]) => (A === B ? [['M', 'F']] : [['M', 'F'], ['F', 'M']]).filter(([x, y]) => has(A, x) && has(B, y)).map(([x, y]) => ({ A, B, x, y, left: has(A, x) + has(B, y) })));
       const full = fulls.sort((p, q) => q.left - p.left)[0];
-      if (full) { takeM(full.A, full.x); takeM(full.B, full.y); note([full.A, full.B]); continue; }
+      if (full) { const ma = takeM(full.A, full.x), mb = takeM(full.B, full.y); note([full.A, full.B], ma, mb, full.x, full.y); continue; }
       // 2. un seul parent en stock : on prévoit son partenaire, du sexe opposé (le partenaire le moins cher)
       const ones = rs.flatMap(([A, B]) => [[A, B], [B, A]].flatMap(([t, o]) => ['M', 'F'].filter(x => has(t, x)).map(x => ({ t, o, x, r: [A, B], left: has(t, x) }))));
       const one = ones.sort((p, q) => q.left - p.left || (V[p.o] || 0) - (V[q.o] || 0))[0];
-      if (one) { takeM(one.t, one.x); want(one.o, opp(one.x)); note(one.r); continue; }
+      if (one) {
+        // parent gen 1 : on ne le réserve qu'à la fin, pour laisser d'abord le stock aux accouplements faisables
+        // tout de suite (gen 2) ; s'il n'en reste plus, il faudra le capturer
+        if (TYPES[one.t].gen === 1) { want(one.o, opp(one.x)); note(one.r, null, null, ...(one.r[0] === one.t ? [one.x, opp(one.x)] : [opp(one.x), one.x])); deferred.push({ t: one.t, x: one.x, c: couples[k].at(-1), first: one.r[0] === one.t, root }); continue; }
+        const m = takeM(one.t, one.x, true); want(one.o, opp(one.x)); note(one.r, one.r[0] === one.t ? m : null, one.r[0] === one.t ? null : m, ...(one.r[0] === one.t ? [one.x, opp(one.x)] : [opp(one.x), one.x])); continue;
+      }
       // 3. rien : les deux parents à prévoir, sexes alternés, avec la recette la moins chère
       const [A, B] = bestRecipe(k), sx = i % 2 ? 'F' : 'M';
-      want(A, sx); want(B, opp(sx)); note([A, B]);
+      want(A, sx); want(B, opp(sx)); note([A, B], null, null, sx, opp(sx));
     }
     // recette affichée : la plus utilisée
     const top = Object.entries(used).sort((p, q) => q[1] - p[1])[0];
@@ -650,6 +665,10 @@ export function buildPlan(state) {
   for (const k of targets) want(k, null, TYPES[k].gen);
   const gens = [...new Set(types.map(t => t.gen))].sort((a, b) => b - a);
   for (const g of gens) {
+    if (g === 1) for (const d of deferred) {
+      if (has(d.t, d.x)) { const m = takeM(d.t, d.x, true); d.c[d.first ? 'a' : 'b'] = m.id; d.c.st = worst(stOf(m), 'naitre'); }
+      else { prio[d.t] = Math.max(prio[d.t] || 0, d.root); (demand[d.t] ||= { M: 0, F: 0, any: 0 })[d.x]++; }
+    }
     const ks = Object.keys(demand).filter(k => TYPES[k].gen === g).sort((a, b) => (prio[b] || 0) - (prio[a] || 0));
     for (const k of ks) {
       const d = demand[k];
@@ -675,7 +694,7 @@ export function buildPlan(state) {
   // montures de l'étable réservées par le plan : celles à rendre fécondes (les lots les prennent en priorité)
   const fromEtable = {};
   for (const m of state.mounts) if (reserved.has(m.id) && m.state === 'fertile' && !m.loc) add(fromEtable, m.type, 1);
-  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, recipesUsed, V, opti, L, inv, pStd, potential, reserved, sexBirths };
+  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, recipesUsed, couples, usedFor, V, opti, L, inv, pStd, potential, reserved, sexBirths };
 }
 
 // ---- Choix des lots -------------------------------------------------------------------------

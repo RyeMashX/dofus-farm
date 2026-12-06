@@ -1,5 +1,5 @@
 // État de l'élevage et actions (pures : chaque action renvoie un nouvel état).
-import { TYPES, FERT_MAX, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, MARKUP_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
+import { TYPES, childOf, FERT_MAX, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, MARKUP_DEFAULT, NET_PRICES_DEFAULT, FUELS, bandOf, enclosFromLevel } from './data.js';
 import { compose, xpRefill, xpDrain, levelFromXp, xpForLevel, bandAfterLot, lotSteps, gaugeNow, FERT_GAUGES, activeSet, xpActive, MAX_ACTIVE, settle, invalidate, checkpoint, stepNeeds, stepGoal } from './engine.js';
 import { BANDS } from './data.js';
 
@@ -20,6 +20,7 @@ export function newState() {
     enclos: [1, 2, 3, 4, 5, 6].map(n => ({ n, lot: null, xpGauge: 0 })),
     created: {},
     stats: { births: 0, captures: 0, clones: 0, extractions: 0, matings: 0, matingsOk: 0 },
+    matings: [],          // historique des accouplements { t, a, b, babies } : sert à mesurer l'avancement
     log: [],
   };
 }
@@ -233,6 +234,8 @@ export function act(state, type, p = {}, now = Date.now()) {
       }
       s.stats.matings++;
       if (p.target && (p.babies || []).some(x => x.type === p.target)) s.stats.matingsOk++;
+      (s.matings ||= []).push({ t: now, a: a.type, b: b.type, target: p.target || childOf(a.type, b.type), babies: (p.babies || []).map(x => x.type) });
+      if (s.matings.length > 3000) s.matings.splice(0, s.matings.length - 3000);
       log(s, now, `Accouplement ${TYPES[a.type].name} × ${TYPES[b.type].name} → ${(p.babies || []).map(x => TYPES[x.type].name).join(', ') || '?'}${p.opti ? ' (Optimakina)' : ''}`);
       break;
     }
@@ -321,6 +324,17 @@ export function migrate(s) {
   const same = o => o && Object.keys(OPTI_PRICES_DEFAULT).every(g => o[g] === OPTI_PRICES_DEFAULT[g]);
   settings.optiPrices = { muldo: {}, dragodinde: {}, volkorne: {}, ...(settings.optiPrices || {}) };
   for (const sp of ['dragodinde', 'volkorne']) if (same(settings.optiPrices[sp])) settings.optiPrices[sp] = {};
+  // historique des accouplements : reconstitué une fois depuis le journal (les 200 dernières lignes)
+  if (!Array.isArray(s.matings)) {
+    const byName = {};
+    for (const [k, t] of Object.entries(TYPES)) if (t.sp === settings.species) byName[t.name] = k;
+    s.matings = [];
+    for (const e of [...(s.log || [])].reverse()) {
+      const m = /^Accouplement (.+?) × (.+?) → (.*?)( \(Optimakina\))?$/.exec(e.text || '');
+      if (!m || !byName[m[1]] || !byName[m[2]]) continue;
+      s.matings.push({ t: e.ts, a: byName[m[1]], b: byName[m[2]], target: childOf(byName[m[1]], byName[m[2]]), babies: m[3].split(', ').map(n => byName[n]).filter(Boolean) });
+    }
+  }
   return { ...base, ...s, settings, stats: { ...base.stats, ...(s.stats || {}) } };
 }
 export function save(s) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} }

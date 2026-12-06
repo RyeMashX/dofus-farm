@@ -1,5 +1,5 @@
 // Interface : rendu des onglets et actions. Tout l'état vit dans `S` (store.js), sauvegardé dans le navigateur.
-import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt, gameNameCmp } from './data.js';
+import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt, gameNameCmp, childOf } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
   cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, stdProb, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
@@ -823,6 +823,133 @@ function viewRecyclage(c) {
 }
 
 // ---- Onglet Collection ------------------------------------------------------------------
+// ---- Onglet Stratégie : ce que le plan veut faire, génération par génération, une ligne par type -------------
+// Statut d'une monture dans un couple prévu : une pastille-icône
+const ST_ICO = {
+  pret: '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.2" fill="#3f9d55"/><path d="M3.4 6.2l1.8 1.8 3.4-3.6" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  enclos: '<svg viewBox="0 0 12 12"><rect x=".8" y=".8" width="10.4" height="10.4" rx="2.5" fill="#3d7fc4"/><path d="M3.5 3v6M6 3v6M8.5 3v6M2.5 5h7M2.5 7.5h7" stroke="#fff" stroke-width="1" stroke-linecap="round"/></svg>',
+  etable: '<svg viewBox="0 0 12 12"><rect x=".8" y=".8" width="10.4" height="10.4" rx="2.5" fill="#c08a22"/><path d="M2.7 6L6 3l3.3 3v3.2H2.7z" fill="#fff"/><rect x="5" y="6.6" width="2" height="2.6" fill="#c08a22"/></svg>',
+  naitre: '<svg viewBox="0 0 12 12"><rect x=".8" y=".8" width="10.4" height="10.4" rx="2.5" fill="#4a4e58"/><ellipse cx="6" cy="6.6" rx="2.6" ry="3.2" fill="none" stroke="#e8e8e8" stroke-width="1.1"/></svg>',
+  capturer: '<svg viewBox="0 0 12 12"><rect x=".8" y=".8" width="10.4" height="10.4" rx="2.5" fill="#4a4e58"/><circle cx="6" cy="6" r="3.1" fill="none" stroke="#e8e8e8" stroke-width="1"/><path d="M3.8 3.8l4.4 4.4M8.2 3.8L3.8 8.2M6 2.9v6.2M2.9 6h6.2" stroke="#e8e8e8" stroke-width=".7"/></svg>',
+};
+const ST_LAB = { pret: 'féconde', enclos: 'en enclos', etable: 'en étable', naitre: 'à faire naître', capturer: 'à capturer' };
+const stIco = (st, title = ST_LAB[st]) => `<span class="sti" title="${esc(title)}">${ST_ICO[st]}</span>`;
+const stOfM = m => m.state === 'feconde' ? 'pret' : m.loc ? 'enclos' : 'etable';
+// un parent dans un couple : image + pastille de statut + sexe (le nom est déjà dans l'en-tête de la recette)
+function cpParent(id, type, sexHint) {
+  const m = id != null ? S.mounts.find(x => x.id === id) : null;
+  const st = m ? stOfM(m) : TYPES[type].gen === 1 ? 'capturer' : 'naitre';
+  const sx = m ? m.sex : sexHint;
+  const tip = `${tname(type)}${sx ? (sx === 'F' ? ' ♀' : ' ♂') : ''} · ${ST_LAB[st]}${m?.loc ? ` ${m.loc}` : ''}${m ? ` · niv ${m.level || 1}` : ''}`;
+  return { key: `${st}${sx || ''}`, html: `<span class="cpp st-${st}" title="${esc(tip)}">${ico(type)}${stIco(st, tip)}${sx ? `<b class="sex-${sx}">${sx === 'F' ? '♀' : '♂'}</b>` : ''}</span>` };
+}
+// accouplements où ce type a servi de parent pour une monture des générations de l'horizon : les cibles des
+// générations passées ne comptent plus quand l'horizon avance
+const usedIn = (k, g0, g1) => (S.matings || []).reduce((n, m) => {
+  const g = TYPES[m.target || childOf(m.a, m.b)]?.gen;
+  return g >= g0 && g <= g1 ? n + (m.a === k) + (m.b === k) : n;
+}, 0);
+// barre : déjà utilisées, puis ton stock par statut, puis ce qui manque
+const SB = [['used', 'déjà utilisée'], ['pret', 'féconde'], ['enclos', 'en enclos'], ['etable', 'en étable'], ['naitre', 'à faire naître ou à capturer']];
+function viewStrategie(c) {
+  const p = c.plan, sp = p.sp, g1 = p.g0 + p.H - 1;
+  const rows = TYPES_BY_SP[sp].filter(t => (p.jobs[t.key] || 0) > 0 || (p.capture[t.key] || 0) > 0 || p.targets.includes(t.key));
+  const byG = {};
+  for (const t of rows) (byG[t.gen] ||= []).push(t.key);
+  const gens = Object.keys(byG).map(Number).sort((a, b) => a - b);          // l'action du moment d'abord
+  const row = k => {
+    const t = TYPES[k], cs = p.couples?.[k] || [], key = 'st-' + k, open = ui.open === key;
+    const isT = p.targets.includes(k);
+    const uses = Object.entries(p.usedFor?.[k] || {}).sort((a, b) => b[1] - a[1]);
+    // nécessaires = déjà utilisées pour les générations de l'horizon + encore à fournir (une par couple prévu
+    // où il sert de parent, ou 1 pour une cible) ; à faire naître = nécessaires - utilisées - en stock
+    const used = usedIn(k, p.g0, g1);
+    const rest = uses.reduce((s2, [, n]) => s2 + n, 0) || (isT ? 1 : 0);
+    const res = S.mounts.filter(m => m.type === k && p.reserved?.has(m.id));
+    const by = { used, pret: 0, enclos: 0, etable: 0 };
+    for (const m of res) by[stOfM(m)]++;
+    const missing = Math.max(0, rest - res.length);
+    by.naitre = missing;
+    // sexe de ce qui manque : places du plan par sexe, moins ton stock réservé de ce sexe
+    const slots = { M: 0, F: 0 };
+    for (const list of Object.values(p.couples || {})) for (const x of list) {
+      if (x.r[0] === k && x.sa) slots[x.sa]++;
+      if (x.r[1] === k && x.sb) slots[x.sb]++;
+    }
+    const mx = { F: Math.max(0, slots.F - res.filter(m => m.sex === 'F').length), M: Math.max(0, slots.M - res.filter(m => m.sex === 'M').length) };
+    const sexOk = missing && mx.F + mx.M === missing;
+    const bar = `<div class="stbar">${SB.map(([s, l]) => by[s] ? `<i class="sb-${s}" style="flex:${by[s]}" title="${by[s]} ${l}"></i>` : '').join('')}</div>`;
+    const cap1 = t.gen === 1, make = cap1 ? (p.capture[k] || 0) : (p.jobs[k] || 0);
+    const kpis = `<span class="kp" title="Montures de ce type pour les générations ${p.g0} à ${g1} : une par accouplement où elle sert de parent${isT ? ', ou une pour la cible elle-même' : ''}, en comptant celles déjà utilisées"><b>${used + rest}</b> nécessaire${used + rest > 1 ? 's' : ''}</span>
+      <span class="kp${missing ? '' : ' kp-ok'}" title="${missing ? `Nécessaires, moins celles déjà utilisées (${used}) et ton stock (${res.length}).${p.recycle && make < missing ? ` Le clonage des parents en rendra environ la moitié : ${make} ${cap1 ? 'captures' : `naissances (${cs.length} accouplements)`} prévues.` : ''}` : 'Tout est déjà là'}"><b>${missing}</b> ${cap1 ? 'à capturer' : 'à faire naître'}${sexOk ? ` <span class="kx"><b class="sex-F">${mx.F}♀</b> <b class="sex-M">${mx.M}♂</b></span>` : ''}</span>`;
+    const recs = Object.entries(p.recipesUsed?.[k] || {}).sort((a, b) => b[1] - a[1]);
+    const recBlock = ([r, n]) => {
+      const [A, B] = r.split('+'), list = cs.filter(x => x.r.join('+') === r);
+      const groups = new Map();
+      for (const x of list) {
+        const pa = cpParent(x.a, A, x.a == null && x.b != null ? opp(S.mounts.find(m => m.id === x.b)?.sex) : null);
+        const pb = cpParent(x.b, B, x.b == null && x.a != null ? opp(S.mounts.find(m => m.id === x.a)?.sex) : null);
+        const g = pa.key + '|' + pb.key;
+        groups.has(g) ? groups.get(g).n++ : groups.set(g, { pa, pb, n: 1, st: x.st });
+      }
+      const order = { pret: 0, enclos: 1, etable: 2, naitre: 3 };
+      const chips = [...groups.values()].sort((x, y) => order[x.st] - order[y.st]).map(g => `<span class="cpl">${g.pa.html}<span class="cl-x">×</span>${g.pb.html}${g.n > 1 ? `<b class="cl-n">×${g.n}</b>` : ''}</span>`).join('');
+      return `<div class="st-recb"><div class="st-rh">${ico(A)}<span>${esc(tname(A))}</span><span class="cl-x">×</span>${ico(B)}<span>${esc(tname(B))}</span><span class="spacer"></span><b>${n}</b><span class="muted small">accouplement${n > 1 ? 's' : ''}</span></div><div class="st-cpls">${chips}</div></div>`;
+    };
+    const detail = open ? `${uses.length ? `<div class="st-sec"><span class="st-lab">Sert à</span><div class="st-chips">${uses.map(([ch, n]) => `<button class="st-u link-u" data-act="recOf" data-k="${ch}">${ico(ch)}${esc(tname(ch))} <b>${n}</b></button>`).join('')}</div></div>` : ''}
+      ${recs.length ? `<div class="st-sec"><span class="st-lab">Accouplements prévus</span>${recs.map(recBlock).join('')}</div>` : ''}
+      ${!uses.length && !recs.length ? '<p class="muted small">Rien de plus à prévoir.</p>' : ''}` : '';
+    return `<div class="st-row${open ? ' open' : ''}"><div class="st-h" data-act="toggle" data-k="${key}">${mtag(k)}${isT ? '<span class="badge acc">cible</span>' : ''}<span class="st-k">${kpis}</span><span class="st-chev">▾</span></div>${bar}${detail}</div>`;
+  };
+  const legend = `<div class="st-leg">${SB.map(([s, l]) => `<span><i class="sw sb-${s}"></i>${l}</span>`).join('')}</div>`;
+  const maxG = Math.max(...TYPES_BY_SP[sp].map(t => t.gen));
+  const strip = Array.from({ length: maxG }, (_, i) => i + 1).map(g => `<span class="hz ${g < p.g0 ? 'done' : g <= g1 ? 'on' : 'off'}" title="Génération ${g}${g < p.g0 ? ' : complète' : g <= g1 ? ' : dans l\'horizon' : ''}">G${g}${g < p.g0 ? ' ✓' : ''}</span>`).join('');
+  const intro = `<div class="card"><div class="st-top"><h2>Stratégie</h2><span class="spacer"></span>${infoBtn('st-info')}</div>
+    <div class="hz-row">${strip}</div>
+    <p class="note">Objectif : générations <b>${p.g0} à ${g1}</b>. Clique un type pour voir à quoi il sert.</p>
+    ${ui.open === 'st-info' ? `<div class="note st-more"><p>L'outil vise les ${p.H} générations à partir de la première pas encore complète (horizon réglable dans ⚙). Un type déjà obtenu peut rester dans la liste : il sert encore de parent pour la suite. Quand la génération ${p.g0} sera complète, l'objectif passera à ${p.g0 + 1} à ${g1 + 1} et les montures utilisées pour la génération ${p.g0} ne compteront plus.</p>
+    <p><b>Nécessaires</b> : montures de ce type pour les générations visées, y compris celles déjà utilisées comme parent. <b>À faire naître</b> ou <b>à capturer</b> : ce qui manque une fois retirées les déjà utilisées et ton stock. Les montures en trop ne sont pas comptées.</p></div>` : ''}
+    ${legend}</div>`;
+  return intro + gens.map(g => `<div class="card"><h3 class="gh">${gsq(g)}${g === 1 ? 'Captures' : `Génération ${g}`}<span class="muted small">${byG[g].length} type${byG[g].length > 1 ? 's' : ''}</span></h3>${byG[g].sort((a, b) => (p.jobs[b] || p.capture[b] || 0) - (p.jobs[a] || p.capture[a] || 0)).map(row).join('')}</div>`).join('');
+}
+const opp = sx => sx === 'M' ? 'F' : sx === 'F' ? 'M' : null;
+const pStdOf = (p, k) => p.pStd ? p.pStd(k) : 0.5;
+
+// ---- Onglet Recettes : toutes les façons d'obtenir un type, avec ton stock pour chaque parent ---------------
+function stockOf(k) {
+  const o = { F: { pret: 0, enclos: 0, etable: 0 }, M: { pret: 0, enclos: 0, etable: 0 }, sterile: 0 };
+  for (const m of S.mounts) if (m.type === k) { if (m.state === 'sterile') o.sterile++; else o[m.sex][m.state === 'feconde' ? 'pret' : m.loc ? 'enclos' : 'etable']++; }
+  return o;
+}
+function viewRecettes(c) {
+  const p = c.plan, sp = p.sp;
+  const k = ui.recType && TYPES[ui.recType]?.sp === sp ? ui.recType : (p.targets[0] || TYPES_BY_SP[sp].find(t => t.gen === 2)?.key);
+  const t = TYPES[k];
+  const pick = typePick('recpick', byGen(TYPES_BY_SP[sp].filter(x => x.gen >= 2).map(x => x.key)), k, { cls: 'rec-type' });
+  const st = stockOf(k), tot = s => s.pret + s.enclos + s.etable;
+  const sexLine = (s, sx) => `<span class="rs-s"><b class="sex-${sx}">${sx === 'F' ? '♀' : '♂'} ${tot(s)}</b>${tot(s) ? `<span class="muted small">${[s.pret ? `${s.pret} féc.` : '', s.enclos ? `${s.enclos} encl.` : '', s.etable ? `${s.etable} étab.` : ''].filter(Boolean).join(' · ')}</span>` : ''}</span>`;
+  const usedIn = TYPES_BY_SP[sp].filter(x => x.recipes.some(r => r.includes(k)));
+  const planned = p.recipesUsed?.[k] || {};
+  const rec = ([A, B]) => {
+    const a = stockOf(A), b = stockOf(B);
+    const now = A === B ? Math.min(a.M.pret, a.F.pret) : Math.min(a.M.pret, b.F.pret) + Math.min(a.F.pret, b.M.pret);
+    const all = A === B ? Math.min(tot(a.M), tot(a.F)) : Math.min(tot(a.M), tot(b.F)) + Math.min(tot(a.F), tot(b.M));
+    const n = planned[[A, B].join('+')] || planned[[B, A].join('+')] || 0;
+    const par = (x, s) => `<div class="rc-p">${gsq(TYPES[x].gen)}${mtag(x)}<div class="rc-s">${sexLine(s.F, 'F')}${sexLine(s.M, 'M')}${s.sterile ? `<span class="muted small">${s.sterile} stérile${s.sterile > 1 ? 's' : ''}</span>` : ''}</div></div>`;
+    return { n, now, all, html: `<div class="rc${n ? ' on' : ''}">${n ? `<span class="badge ok rc-b">plan : ${n} couple${n > 1 ? 's' : ''}</span>` : ''}
+      ${par(A, a)}<div class="rc-x">×</div>${par(B, b)}
+      <div class="rc-f"><span><b>${now}</b> couple${now > 1 ? 's' : ''} prêt${now > 1 ? 's' : ''}</span><span class="muted">${all} possible${all > 1 ? 's' : ''} en comptant enclos et étable</span></div></div>` };
+  };
+  const rs = t.recipes.map(rec).sort((x, y) => y.n - x.n || y.all - x.all);
+  return `<div class="card"><h2>Recettes</h2><p class="note">Toutes les façons d'obtenir un type, et ce que tu as pour chacune. Choisis un type :</p>${pick}</div>
+    <div class="card"><div class="title"><h3 class="gh">${gsq(t.gen)}${mtag(k)}</h3>${p.targets.includes(k) ? '<span class="badge acc">cible</span>' : ''}</div>
+      <div class="rc-me"><span class="muted">Tu en as</span> ${sexLine(st.F, 'F')}${sexLine(st.M, 'M')}${st.sterile ? `<span class="muted small">${st.sterile} stérile${st.sterile > 1 ? 's' : ''}</span>` : ''}</div>
+      ${p.jobs[k] ? `<p class="note">Le plan prévoit <b>${p.jobs[k]}</b> naissance${p.jobs[k] > 1 ? 's' : ''} en <b>${p.attempts[k]}</b> couples.</p>` : ''}
+      ${usedIn.length ? `<div class="st-for"><span class="muted">Sert à faire</span> ${usedIn.map(x => `<button class="st-u link-u" data-act="recOf" data-k="${x.key}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+    </div>
+    <div class="card"><h3>${t.recipes.length} recette${t.recipes.length > 1 ? 's' : ''}</h3>${rs.map(r => r.html).join('')}</div>`;
+}
+
 function viewCollection() {
   const sp = ui.colSp || S.settings.species;
   const types = TYPES_BY_SP[sp];
@@ -955,7 +1082,7 @@ function stepGens(s) {
     <p class="note">Prix : médiane des types de la génération, en kamas pour une monture neuve. Clique une ligne pour le détail par type.</p></div>`;
 }
 // ---- Rendu général -------------------------------------------------------------------------
-const VIEWS = { scan: viewScan, taches: viewTaches, enclos: viewEnclos, lignees: viewLignees, capture: viewCapture, fecondation: viewFecondation, recyclage: viewRecyclage, collection: viewCollection, settings: viewSettings };
+const VIEWS = { scan: viewScan, taches: viewTaches, enclos: viewEnclos, lignees: viewLignees, strategie: viewStrategie, recettes: viewRecettes, capture: viewCapture, fecondation: viewFecondation, recyclage: viewRecyclage, collection: viewCollection, settings: viewSettings };
 function render() {
   const now = Date.now();
   const c = context(now);
@@ -1010,6 +1137,7 @@ function onClick(ev) {
   const c = () => context(Date.now());
   switch (a) {
     case 'goto': ui.view = t.dataset.view; ui.open = null; render(); break;
+    case 'recOf': ui.recType = t.dataset.k; ui.view = 'recettes'; ui.open = null; render(); break;
     case 'toggle': ui.open = ui.open === t.dataset.k ? null : t.dataset.k; render(); break;
     case 'setBand': { const b = $('#nb' + t.dataset.id).value; if (b === '') break; run('editMount', { id: +t.dataset.id, patch: { band: +b } }); done('Sérénité enregistrée'); break; }
     case 'forceStep': {
@@ -1168,6 +1296,7 @@ function onClick(ev) {
 function onChange(ev) {
   if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
   // naissance : l'image du bébé suit le type choisi
+  if (ev.target.classList.contains('rec-type') && ev.target.value) { ui.recType = ev.target.value; render(); return; }
   if (ev.target.classList.contains('baby-type')) {
     const card = ev.target.closest('.baby'), k = ev.target.value;
     card.classList.toggle('empty', !k);

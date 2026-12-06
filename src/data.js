@@ -215,3 +215,6 @@ export const OPTI_CRAFT_LEVEL = { 2: 33, 3: 53, 4: 73, 5: 93, 6: 113, 7: 133, 8:
 // (« Doré et Pourpre » avant « Doré et Ébène »). Le jeu écrit « Ébène » ; nos noms gardent « Ebène ».
 const gameKey = name => name.toLowerCase().replace(/\bebène/g, 'ébène');
 export const gameNameCmp = (a, b) => { const x = gameKey(a), y = gameKey(b); return x < y ? -1 : x > y ? 1 : 0; };
+
+// Type que vise un couple de parents (la recette qui les contient), ou null
+export const childOf = (a, b) => Object.values(TYPES).find(t => t.recipes?.some(([x, y]) => (x === a && y === b) || (x === b && y === a)))?.key ?? null;
