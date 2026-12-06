@@ -417,6 +417,9 @@ test('Animakina : sexe utile et choix d\'une seule makina', async () => {
   // dès qu'une femelle de cet autre parent existe, plus rien n'est imposé
   s.mounts.push({ id: id++, type: other, sex: 'F', state: 'fertile', level: 1, loc: 0, band: 3 });
   assert.equal(sexNeed(s, buildPlan(s), other), null);
+  // tant que les deux sexes manquent, aucun sexe imposé ; seulement quand l'un des deux est complet
+  assert.equal(sexNeed(s, { missSex: { [other]: { F: 5, M: 4, any: 0 } } }, other), null);
+  assert.equal(sexNeed(s, { missSex: { [other]: { F: 0, M: 3, any: 0 } } }, other).sex, 'M');
   // une seule makina : la plus rentable
   const oc = { use: true, saving: 3000, price: 2500, p0: 0.6, redo: 40000 };
   assert.equal(makinaChoice(oc, need, 4000, 0).pick, 'anima');      // gain 12 000 − 4 000 > 3 000 − 2 500

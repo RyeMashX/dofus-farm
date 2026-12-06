@@ -448,32 +448,14 @@ export function animaPrice(settings, sp, gen) {
   const v = settings.animaPrices?.[sp]?.[gen] ?? (sp === 'muldo' ? ANIMA_PRICES_DEFAULT[gen] : null);
   return v > 0 ? v : null;
 }
-// Sexe utile pour un bébé du type k : il servira de parent dans une recette du plan dont le partenaire
-// n'existe que dans un sexe (fertile ou féconde). Rien d'imposé si le partenaire existe dans les deux sexes,
-// pas encore du tout, ou si un k du bon sexe existe déjà.
+// Sexe imposé pour un bébé du type k : seulement quand il ne manque plus qu'un seul sexe de ce type. Tant que
+// les deux sexes manquent, chaque bébé sert quel que soit son sexe : une Animakina n'économise rien, et mieux
+// vaut la garder pour la fin, quand l'un des deux sexes est complet.
 export function sexNeed(state, plan, k) {
-  // le plan sait déjà de quel sexe il manque des montures de ce type (pour former ses couples)
-  const sb = plan.sexBirths?.[k];
-  if (sb && sb.M !== sb.F) {
-    const sex = sb.F > sb.M ? 'F' : 'M';
-    const use = Object.entries(plan.recipeOf || {}).find(([, r]) => r.includes(k));
-    return { sex, child: use?.[0], why: `le plan attend ${sb.F} femelle${sb.F > 1 ? 's' : ''} et ${sb.M} mâle${sb.M > 1 ? 's' : ''} ${TYPES[k].name}${use ? ` pour ses couples (${TYPES[use[0]].name})` : ''}` };
-  }
-  if (sb) return null;
-  // sinon : les recettes retenues par le plan, d'après le stock de chaque sexe (fertiles et fécondes)
-  const have = (type, sex) => state.mounts.some(m => m.type === type && m.sex === sex && (m.state === 'fertile' || m.state === 'feconde'));
-  const pairs = Object.entries(plan.recipeOf || {});
-  for (const [child, r] of pairs) {
-    if (!r.includes(k)) continue;
-    const partner = r[0] === k ? r[1] : r[0];
-    if (partner === k) continue;
-    const M = have(partner, 'M'), F = have(partner, 'F');
-    if (M === F) continue;
-    const sex = M ? 'F' : 'M';
-    if (have(k, sex)) continue;
-    return { sex, partner, partnerSex: M ? 'M' : 'F', child };
-  }
-  return null;
+  const ms = plan.missSex?.[k];
+  if (!ms || (ms.F > 0) === (ms.M > 0)) return null;
+  const sex = ms.F > 0 ? 'F' : 'M', n = ms[sex];
+  return { sex, why: `il ne manque plus que des ${sex === 'F' ? 'femelles' : 'mâles'} ${TYPES[k].name} (${n}) : un bébé de l'autre sexe ne servirait pas au plan` };
 }
 // Une seule makina par accouplement. Animakina : sans elle, une chance sur deux d'avoir le mauvais sexe,
 // et il faudra refaire un bébé de ce type : gain = réussite × ½ × coût de refaire × (1 + pénibilité).
@@ -694,7 +676,25 @@ export function buildPlan(state) {
   // montures de l'étable réservées par le plan : celles à rendre fécondes (les lots les prennent en priorité)
   const fromEtable = {};
   for (const m of state.mounts) if (reserved.has(m.id) && m.state === 'fertile' && !m.loc) add(fromEtable, m.type, 1);
-  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, recipesUsed, couples, usedFor, V, opti, L, inv, pStd, potential, reserved, sexBirths };
+  // montures manquantes de chaque type par sexe : places des couples prévus par sexe, moins le stock réservé
+  // de ce sexe ; une cible qui ne sert de parent à rien compte pour une, de sexe indifférent
+  const missSex = {};
+  for (const t of types) {
+    const k = t.key, slots = { M: 0, F: 0 };
+    for (const list of Object.values(couples)) for (const x of list) {
+      if (x.r[0] === k && x.sa) slots[x.sa]++;
+      if (x.r[1] === k && x.sb) slots[x.sb]++;
+    }
+    const rest = Object.values(usedFor[k] || {}).reduce((a, b) => a + b, 0) || (targets.includes(k) ? 1 : 0);
+    if (!rest) continue;
+    const have = { M: 0, F: 0 };
+    for (const m of state.mounts) if (m.type === k && reserved.has(m.id)) have[m.sex]++;
+    const o = { F: Math.max(0, slots.F - have.F), M: Math.max(0, slots.M - have.M) };
+    o.any = Math.max(0, rest - slots.M - slots.F - Math.max(0, have.F - slots.F) - Math.max(0, have.M - slots.M));
+    o.stock = rest - o.F - o.M - o.any;
+    missSex[k] = o;
+  }
+  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, recipesUsed, couples, usedFor, V, opti, L, inv, pStd, potential, reserved, sexBirths, missSex };
 }
 
 // ---- Choix des lots -------------------------------------------------------------------------

@@ -256,7 +256,7 @@ function coupleBlock(cp, i, c) {
   const k = v => kamas(Math.round(v));
   // décision : une seule makina par accouplement. Optimakina (réussite) ou Animakina (sexe du bébé), la plus rentable
   const mk = cp.makina || {}, need = mk.need, sx = x => x === 'F' ? 'femelle' : 'mâle';
-  const needTxt = !need ? '' : need.why ? esc(need.why) : `partenaire pour le ${esc(tname(need.child))} : ${esc(tname(need.partner))}, que tu n'as qu'en ${need.partnerSex === 'M' ? 'mâle' : 'femelle'}`;
+  const needTxt = need ? esc(need.why) : '';
   const optiC = cp.price == null ? '' : `<span class="cp-c" title="Gain = +${Math.round(cp.dp * 100)} pts × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))} en cas d'échec) × (1 + ${cp.markup ?? 0} % de pénibilité)">Optimakina : prix ${fmtInt(Math.round(cp.price))} <span class="muted">${cp.price < cp.saving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(cp.saving))}</span>`;
   const animaC = need && mk.animaPrice != null ? `<span class="cp-c" title="Gain = réussite ${pc(cp.p0)} × ½ (mauvais sexe) × ${k(cp.redo)} (refaire un ${esc(tname(cp.target))}) × (1 + ${cp.markup ?? 0} % de pénibilité)">Animakina : prix ${fmtInt(Math.round(mk.animaPrice))} <span class="muted">${mk.animaPrice < mk.animaSaving ? '<' : '≥'}</span> gain ${fmtInt(Math.round(mk.animaSaving))}</span>` : '';
   const why = mk.pick === 'anima' ? `<span class="cp-v ok">Animakina conseillée : ${sx(need.sex)}</span><span class="cp-c why">${needTxt}</span>${animaC}`
@@ -866,21 +866,11 @@ function viewStrategie(c) {
     const used = usedIn(k, p.g0, g1);
     const rest = uses.reduce((s2, [, n]) => s2 + n, 0) || (isT ? 1 : 0);
     const res = S.mounts.filter(m => m.type === k && p.reserved?.has(m.id));
-    // places du plan par sexe (une par couple où il sert de parent) ; une cible de la dernière génération
-    // visée compte pour une monture de sexe indifférent
-    const slots = { M: 0, F: 0 };
-    for (const list of Object.values(p.couples || {})) for (const x of list) {
-      if (x.r[0] === k && x.sa) slots[x.sa]++;
-      if (x.r[1] === k && x.sb) slots[x.sb]++;
-    }
-    const anyN = rest - slots.M - slots.F;
-    const have = { F: res.filter(m => m.sex === 'F').length, M: res.filter(m => m.sex === 'M').length };
-    const mx = { F: Math.max(0, slots.F - have.F), M: Math.max(0, slots.M - have.M) };
-    mx.any = Math.max(0, anyN - Math.max(0, have.F - slots.F) - Math.max(0, have.M - slots.M));
-    const missing = mx.F + mx.M + mx.any;
+    const mx = p.missSex?.[k] || { F: 0, M: 0, any: 0, stock: 0 };
+    const missing = mx.F + mx.M + mx.any, anyN = isT && !uses.length ? 1 : 0;
     // ce qui manque, selon qu'on est proche de l'obtenir : les deux parents en stock, un seul, aucun
     // (réparti comme les accouplements prévus pour ce type) ; une gen 1 se capture
-    const by = { used, stock: rest - missing, both: 0, one: 0, none: 0 };
+    const by = { used, stock: mx.stock, both: 0, one: 0, none: 0 };
     if (t.gen === 1) by.none = missing;
     else if (missing) {
       const cls = { both: 0, one: 0, none: 0 };
@@ -898,7 +888,7 @@ function viewStrategie(c) {
     const cap1 = t.gen === 1, make = cap1 ? (p.capture[k] || 0) : (p.jobs[k] || 0);
     const sexes = missing ? ` <span class="kx">${mx.F ? `<b class="sex-F">${mx.F}♀</b> ` : ''}${mx.M ? `<b class="sex-M">${mx.M}♂</b> ` : ''}${mx.any ? `<b class="muted" title="Sexe indifférent">${mx.any}⚥</b>` : ''}</span>` : '';
     const kpis = `<span class="kp" title="Montures de ce type pour les générations ${p.g0} à ${g1} : une par accouplement où elle sert de parent${isT && anyN ? ', et une pour la cible elle-même' : ''}, en comptant celles déjà utilisées"><b>${used + rest}</b> nécessaire${used + rest > 1 ? 's' : ''}</span>
-      <span class="kp${missing ? '' : ' kp-ok'}" title="${missing ? `Nécessaires, moins celles déjà utilisées (${used}) et ton stock (${rest - missing}).${p.recycle && make < missing ? ` Le clonage des parents en rendra environ la moitié : ${make} ${cap1 ? 'captures' : `naissances (${cs.length} accouplements)`} prévues.` : ''}` : 'Tout est déjà là'}"><b>${missing}</b> manquant${missing > 1 ? 's' : ''}${sexes}</span>`;
+      <span class="kp${missing ? '' : ' kp-ok'}" title="${missing ? `Nécessaires, moins celles déjà utilisées (${used}) et ton stock (${mx.stock}).${p.recycle && make < missing ? ` Le clonage des parents en rendra environ la moitié : ${make} ${cap1 ? 'captures' : `naissances (${cs.length} accouplements)`} prévues.` : ''}` : 'Tout est déjà là'}"><b>${missing}</b> manquant${missing > 1 ? 's' : ''}${sexes}</span>`;
     const recs = Object.entries(p.recipesUsed?.[k] || {}).sort((a, b) => b[1] - a[1]);
     const recBlock = ([r, n]) => {
       const [A, B] = r.split('+'), list = cs.filter(x => x.r.join('+') === r);
