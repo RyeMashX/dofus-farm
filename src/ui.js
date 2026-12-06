@@ -688,7 +688,9 @@ function viewLignees(c) {
     if (n.capture > 1e-6) tags.push(`<span class="badge bad">à capturer : ${Math.ceil(n.capture - 1e-6)}</span>`);
     const line = `<span class="node">${gsq(t.gen)}${mtag(n.k)}${tags.join('')}</span>`;
     if (!n.children.length) return `<div class="${top ? '' : 'tree'}">${line}</div>`;
-    return `<details ${top ? '' : 'open'} class="${top ? '' : 'tree'}"><summary>${line}</summary>${n.children.map(ch => nodeHtml(ch, false)).join('')}</details>`;
+    // plusieurs recettes : la principale en arbre, les autres en une ligne chacune
+    const alts = n.alts?.length ? `<div class="tree alts"><span class="muted small">${n.main} couple${n.main > 1 ? 's' : ''} avec la recette ci-dessus, et aussi :</span>${n.alts.map(a => `<div class="alt">${mtag(a.r[0])}<span class="cl-x">×</span>${mtag(a.r[1])}<span class="muted small">${a.n} couple${a.n > 1 ? 's' : ''}</span></div>`).join('')}</div>` : '';
+    return `<details ${top ? '' : 'open'} class="${top ? '' : 'tree'}"><summary>${line}</summary>${n.children.map(ch => nodeHtml(ch, false)).join('')}${alts}</details>`;
   };
   const byGen = {};
   for (const k of p.targets) (byGen[TYPES[k].gen] ||= []).push(k);

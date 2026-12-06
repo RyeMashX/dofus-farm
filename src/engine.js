@@ -606,22 +606,31 @@ export function buildPlan(state) {
   // Ce qui manque après le stock : chaque accouplement (réussi ou non) laisse deux stériles, qui donnent un clone
   // de l'un des deux parents. Ces clones n'existent pas encore : ils ne comptent pas dans le stock, mais avec le
   // clonage ils couvrent environ la moitié des parents qui manquent. On ne prévoit donc qu'une naissance sur deux.
+  // Chaque couple choisit sa recette : toutes les recettes d'un type sont permises (un Roux peut se faire avec
+  // Doré et Pourpre × Doré et Indigo, Doré et Orchidée × Doré et Ebène, etc.). D'abord un couple complet déjà en
+  // stock, puis un parent en stock dont on prévoit le partenaire, sinon la recette la moins chère.
+  const recipesUsed = {};
   const requireCouples = (k, n, root) => {
-    const r = recipeOf[k] || (recipeOf[k] = bestRecipe(k));
-    const [A, B] = r, miss = {};
+    const miss = {}, used = (recipesUsed[k] ||= {});
     const want = (t, sx) => { prio[t] = Math.max(prio[t] || 0, root); const o = (miss[t] ||= { M: 0, F: 0 }); o[sx]++; };
+    const note = r => { const key = r.join('+'); used[key] = (used[key] || 0) + 1; };
     for (let i = 0; i < n; i++) {
-      // 1. un couple complet dans le stock
-      const opts = A === B ? [['M', 'F']] : [['M', 'F'], ['F', 'M']];
-      const full = opts.filter(([x, y]) => has(A, x) && has(B, y)).sort(([x1, y1], [x2, y2]) => (has(A, x2) + has(B, y2)) - (has(A, x1) + has(B, y1)))[0];
-      if (full) { takeM(A, full[0]); takeM(B, full[1]); continue; }
-      // 2. un seul parent en stock : on prévoit son partenaire, du sexe opposé
-      const one = [[A, 'M'], [A, 'F'], [B, 'M'], [B, 'F']].filter(([t, x]) => has(t, x)).sort(([t1, x1], [t2, x2]) => has(t2, x2) - has(t1, x1))[0];
-      if (one) { takeM(one[0], one[1]); want(one[0] === A ? B : A, opp(one[1])); continue; }
-      // 3. rien : les deux parents à prévoir, sexes alternés
-      const sx = i % 2 ? 'F' : 'M';
-      want(A, sx); want(B, opp(sx));
+      const rs = TYPES[k].recipes;
+      // 1. un couple complet dans le stock, la recette où il reste le plus de montures
+      const fulls = rs.flatMap(([A, B]) => (A === B ? [['M', 'F']] : [['M', 'F'], ['F', 'M']]).filter(([x, y]) => has(A, x) && has(B, y)).map(([x, y]) => ({ A, B, x, y, left: has(A, x) + has(B, y) })));
+      const full = fulls.sort((p, q) => q.left - p.left)[0];
+      if (full) { takeM(full.A, full.x); takeM(full.B, full.y); note([full.A, full.B]); continue; }
+      // 2. un seul parent en stock : on prévoit son partenaire, du sexe opposé (le partenaire le moins cher)
+      const ones = rs.flatMap(([A, B]) => [[A, B], [B, A]].flatMap(([t, o]) => ['M', 'F'].filter(x => has(t, x)).map(x => ({ t, o, x, r: [A, B], left: has(t, x) }))));
+      const one = ones.sort((p, q) => q.left - p.left || (V[p.o] || 0) - (V[q.o] || 0))[0];
+      if (one) { takeM(one.t, one.x); want(one.o, opp(one.x)); note(one.r); continue; }
+      // 3. rien : les deux parents à prévoir, sexes alternés, avec la recette la moins chère
+      const [A, B] = bestRecipe(k), sx = i % 2 ? 'F' : 'M';
+      want(A, sx); want(B, opp(sx)); note([A, B]);
     }
+    // recette affichée : la plus utilisée
+    const top = Object.entries(used).sort((p, q) => q[1] - p[1])[0];
+    if (top) recipeOf[k] = top[0].split('+');
     const f = recycle ? 0.5 : 1;
     for (const [t, o] of Object.entries(miss)) {
       const d = (demand[t] ||= { M: 0, F: 0, any: 0 });
@@ -656,7 +665,7 @@ export function buildPlan(state) {
   // montures de l'étable réservées par le plan : celles à rendre fécondes (les lots les prennent en priorité)
   const fromEtable = {};
   for (const m of state.mounts) if (reserved.has(m.id) && m.state === 'fertile' && !m.loc) add(fromEtable, m.type, 1);
-  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, V, opti, L, inv, pStd, potential, reserved, sexBirths };
+  return { sp, g0, H, conf, targets, jobs, attempts, capture, captureSex, allocated, fromSterile, recycle, prio, fromEtable, recipeOf, recipesUsed, V, opti, L, inv, pStd, potential, reserved, sexBirths };
 }
 
 // ---- Choix des lots -------------------------------------------------------------------------
@@ -833,5 +842,9 @@ export function tree(plan, state, k, depth = 0, seen = new Set()) {
     const s2 = new Set(seen); s2.add(k);
     node.children = r.map(x => tree(plan, state, x, depth + 1, s2));
   }
+  // autres recettes utilisées pour une partie des couples
+  const key = r?.join('+');
+  node.alts = Object.entries(plan.recipesUsed?.[k] || {}).filter(([kk]) => kk !== key).map(([kk, n]) => ({ r: kk.split('+'), n }));
+  node.main = key ? plan.recipesUsed?.[k]?.[key] || 0 : 0;
   return node;
 }
