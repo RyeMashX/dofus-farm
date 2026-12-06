@@ -525,9 +525,11 @@ export function optiTable(settings, sp) {
         const cost = c.use ? c.costYes : c.costNo;
         if (!best || cost < best.cost) best = { ...c, cost, recipe: [a, b] };
       }
-      return { k: t.key, ...best, N: T.N[t.key], calcN: T.calcN[t.key], over: settings.priceOverride?.[t.key] != null };
+      // gain d'une Animakina sur un accouplement où le sexe compte (même règle qu'à l'accouplement)
+      const animaSaving = best.p0 * 0.5 * best.redo * (1 + Math.max(0, markup) / 100);
+      return { k: t.key, ...best, animaSaving, N: T.N[t.key], calcN: T.calcN[t.key], over: settings.priceOverride?.[t.key] != null };
     });
-    rows.push({ gen: g, p0: items[0].p0, p1: items[0].p1, price, markup, items, nUse: items.filter(i => i.use).length, redo: med(items.map(i => i.redo)), saving: med(items.map(i => i.saving)),
+    rows.push({ gen: g, p0: items[0].p0, p1: items[0].p1, price, markup, items, nUse: items.filter(i => i.use).length, redo: med(items.map(i => i.redo)), saving: med(items.map(i => i.saving)), animaSaving: med(items.map(i => i.animaSaving)), animaPrice: animaPrice(settings, sp, g),
       costNo: med(items.map(i => i.costNo)), costYes: med(items.map(i => i.costYes)), N: med(items.map(i => i.N)), pOver: settings.genProb?.[g] != null });
   }
   return { L, rows, fert };
