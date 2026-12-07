@@ -285,13 +285,20 @@ function coupleBlock(cp, i, c) {
 
 function mateForm(a, b, target, opti, wantSex) {
   const kids = childrenOf(a.type, b.type);
-  // Bébé possible : la cible, l'un des deux parents, ou un grand-parent (pour un parent gen 2 et plus, l'un des
-  // types de ses recettes : l'outil ne garde pas les vrais parents de chaque monture)
-  const par = [...new Set([a.type, b.type])].filter(k => !kids.includes(k));
-  const grand = [...new Set([a.type, b.type].filter(k => TYPES[k].gen >= 2).flatMap(k => TYPES[k].recipes.flat()))].filter(k => !kids.includes(k) && !par.includes(k));
-  const babyGroups = [['Cible', kids], ['Parents', par], ['Grands-parents', grand]];
+  // Bébé possible : un type de l'arbre des parents ou un croisement entre deux de ces types. L'outil ne garde
+  // pas les vrais ancêtres de chaque monture : on les déduit des recettes. Les plus probables d'abord, puis tous
+  // les autres types jusqu'à la génération des parents + 1, pour pouvoir saisir n'importe quel résultat.
   const maxGen = Math.max(TYPES[a.type].gen, TYPES[b.type].gen) + 1;
   const sp = TYPES[a.type].sp;
+  const seen = new Set(kids), take = ks => { const o = [...new Set(ks)].filter(k => !seen.has(k)); o.forEach(k => seen.add(k)); return o; };
+  const up = ks => ks.filter(k => TYPES[k].gen >= 2).flatMap(k => TYPES[k].recipes.flat());
+  const par = take([a.type, b.type]);
+  const g1 = up([a.type, b.type]), grand = take(g1);
+  const great = take(up(g1));
+  const anc = [...new Set([a.type, b.type, ...g1, ...up(g1)])];
+  const cross = take(anc.flatMap((x, i) => anc.slice(i).flatMap(y => childrenOf(x, y))).filter(k => TYPES[k].gen <= maxGen));
+  const rest = take(TYPES_BY_SP[sp].filter(t => t.gen <= maxGen).map(t => t.key));
+  const babyGroups = [['Cible', kids], ['Parents', par], ['Grands-parents', grand], ['Arrière-grands-parents', great], ['Autres croisements de la lignée', cross], ['Autres types', rest]].filter(([, ks]) => ks.length);
   const first = kids[0] ?? target;
   const babyCard = n => {
     const def = n === 1 ? first : '';
