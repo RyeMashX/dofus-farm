@@ -64,11 +64,43 @@ function bestMatch(label, cands) {
   return best && best.s >= 0.72 ? best : null;
 }
 
+// Libellé coupé : début lu sur une ligne, fin sur la suivante (souvent précédée du bruit de la case à cocher)
+function contMatch(pl, label, cands) {
+  const lt = label.split(' ').filter(Boolean);
+  let best = null;
+  for (let j = 0; j <= Math.min(2, lt.length - 1); j++) {
+    const m = bestMatch(pl + ' ' + lt.slice(j).join(' '), cands);
+    if (m && (!best || m.s > best.s)) best = m;
+  }
+  // « Muldo Ébène et » : seule la fin reste à reconnaître, parmi les libellés qui commencent ainsi
+  if (/ et$/.test(pl)) {
+    const pt = pl.split(' ');
+    for (let k = 0; k <= Math.min(3, pt.length - 2); k++) {
+      const pre = pt.slice(k).join(' ') + ' ';
+      const cs = cands.filter(([c]) => c.startsWith(pre));
+      if (!cs.length) continue;
+      const sc = [];
+      for (const [c, v] of cs) for (let j = 0; j <= Math.min(2, lt.length - 1); j++) {
+        const r = lt.slice(j).join(' '), e = c.slice(pre.length);
+        sc.push({ s: 1 - lev(r, e) / Math.max(r.length, e.length), v, c });
+      }
+      sc.sort((a, b) => b.s - a.s);
+      const top = sc[0], second = sc.find(x => x.v !== top.v);
+      if (top.s >= 0.4 && (!second || top.s - second.s >= 0.12)) {
+        const s2 = Math.max(0.75, top.s);
+        if (!best || s2 > best.s) best = { s: s2, v: top.v, c: top.c };
+      }
+      break;
+    }
+  }
+  return best;
+}
+
 // Lit le texte OCR du panneau de filtres
 // `text` : texte OCR, ou liste de lignes { text, yellow } (yellow : part de jaune, couleur d'une case cochée ou d'un onglet actif)
 export function parsePanel(text, extra = {}) {
   const out = { type: {}, generation: {}, fertilite: {}, sexe: {}, statistiques: {}, couleurs: {}, serenity: null, unread: [], seen: [], checked: {}, tab: extra.tab ?? null };
-  let section = null, pending = '';
+  let section = null, pending = null;
   const ranges = [], serNums = [];
   const src = Array.isArray(text) ? text : String(text).split('\n').map(t => ({ text: t, yellow: null }));
   for (const L of src) {
@@ -83,7 +115,7 @@ export function parsePanel(text, extra = {}) {
     const firstRaw = (line.match(/[A-Za-zÀ-ÿ]{3,}/) || [''])[0];
     const upper = firstRaw.length >= 3 && firstRaw === firstRaw.toUpperCase();
     const head = words.length && (words.length === 1 || upper) ? SECTIONS.find(s => sim(words[0], s) >= 0.85) : null;
-    if (head) { section = head; pending = ''; if (!out.seen.includes(head)) out.seen.push(head); continue; }
+    if (head) { section = head; pending = null; if (!out.seen.includes(head)) out.seen.push(head); continue; }
     const rg = line.replace(/[—–]/g, '-').match(/de\s*(-?\s?\d{1,5})\s*[àa]\s*(-?\s?\d{1,5})/i);
     if (rg) ranges.push({ section, lo: parseInt(rg[1].replace(/\s/g, ''), 10), hi: parseInt(rg[2].replace(/\s/g, ''), 10) });
     if (section === 'serenite') {
@@ -91,26 +123,47 @@ export function parsePanel(text, extra = {}) {
       for (const m of line.replace(/[—–_~]/g, '-').matchAll(/(-?)\s?(\d{3,5})/g)) serNums.push(parseInt(m[1] + m[2], 10));
       continue;
     }
+    // Panneau défilé jusqu'à une liste dont le titre n'est plus visible : on la reconnaît à ses libellés
+    if (!section) {
+      const lab = norm(line).replace(/ [0-9o]+$/, '');
+      for (const sec of Object.keys(ITEMS)) {
+        const m = bestMatch(lab, ITEMS[sec]);
+        if (m && m.s >= 0.85) { section = sec; if (!out.seen.includes(sec)) out.seen.push(sec); break; }
+      }
+    }
     if (section === 'niveaux') continue;
     if (!ITEMS[section]) continue;
     const toks = line.split(/\s+/);
-    const count = trailingCount(toks);
-    const labelRaw = count == null ? line : toks.slice(0, -1).join(' ');
-    let label = norm(labelRaw);
-    if (count == null) {
-      // Nombre illisible : on garde quand même l'état coché du libellé reconnu
-      const m0 = bestMatch(label, ITEMS[section]);
-      if (m0 && L.yellow != null && (L.yellow > 0.5 || L.yellow < 0.25)) (out.checked[section] ||= {})[m0.v] = L.yellow > 0.5;
-      pending = label; continue;
+    // Nombre : celui relu dans la colonne de droite (L.num) s'il existe, sinon celui en fin de ligne
+    let count = L.num ?? trailingCount(toks), lt = toks;
+    if (L.num != null) { while (lt.length && !/[A-Za-zÀ-ÿ]{2,}/.test(lt[lt.length - 1])) lt = lt.slice(0, -1); }
+    else if (count != null) lt = toks.slice(0, -1);
+    const label = norm(lt.join(' '));
+    const mark = m => { if (m && L.yellow != null && (L.yellow > 0.5 || L.yellow < 0.25)) (out.checked[section] ||= {})[m.v] = L.yellow > 0.5; };
+    // Ligne sans libellé : le nombre d'un libellé lu juste avant
+    if (!/[a-z]{3,}/.test(label)) {
+      if (count != null && pending?.m) out[section][pending.m.v] = count;
+      if (count != null) pending = null;
+      continue;
     }
-    let m = bestMatch(label, ITEMS[section]);
-    if (pending) { const m2 = bestMatch(pending + ' ' + label, ITEMS[section]); if (m2 && (!m || m2.s > m.s)) m = m2; }
-    pending = '';
-    if (m) {
-      out[section][m.v] = count;
-      // Coché si nettement mis en évidence, décoché si nettement pas ; entre les deux, on ne conclut pas
-      if (L.yellow != null && (L.yellow > 0.5 || L.yellow < 0.25)) (out.checked[section] ||= {})[m.v] = L.yellow > 0.5;
+    // Suite d'un libellé coupé sur deux lignes (« Muldo Doré et » / « Amande »)
+    if (pending) {
+      const comb = contMatch(pending.label, label, ITEMS[section]), own = bestMatch(label, ITEMS[section]);
+      if (comb && (!own || comb.s >= own.s)) {
+        const n2 = count ?? pending.count;
+        mark(comb);
+        if (n2 != null) { out[section][comb.v] = n2; pending = null; }
+        else pending = { label: comb.c, count: null, m: comb };
+        continue;
+      }
+      if (pending.m == null && pending.label) out.unread.push(pending.raw);
+      pending = null;
     }
+    // Libellé incomplet (finit par « et ») ou sans nombre : on attend la ligne suivante
+    if (/(^| )et$/.test(label)) { pending = { label, count, m: null, raw: line }; continue; }
+    const m = bestMatch(label, ITEMS[section]);
+    if (count == null) { mark(m); pending = { label, count: null, m, raw: line }; continue; }
+    if (m) { out[section][m.v] = count; mark(m); }
     else out.unread.push(line);
   }
   // Sérénité : la plage lue sous le titre SÉRÉNITÉ ; à défaut, une plage hors des niveaux (valeurs au-delà de 200)

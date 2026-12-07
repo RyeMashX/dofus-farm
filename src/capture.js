@@ -107,7 +107,7 @@ export function readLines(src, data, scale) {
   for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
     const ws = (l.words || []).filter(w => /[A-Za-zÀ-ÿ]{3,}/.test(w.text));
     const bb = ws.length ? box(ws, scale) : null;
-    lines.push({ text: l.text.replace(/\n$/, ''), lum: bb ? brightness(src, bb.x0, bb.y0, bb.x1, bb.y1) : null, y: l.bbox.y0 });
+    lines.push({ text: l.text.replace(/\n$/, ''), lum: bb ? brightness(src, bb.x0, bb.y0, bb.x1, bb.y1) : null, y: l.bbox.y0, y1: l.bbox.y1 });
     const et = (l.words || []).find(w => /ETABLE|ÉTABLE/i.test(w.text)), en = (l.words || []).find(w => /ENCLOS/i.test(w.text));
     if (et && en) {
       const a = box([et], scale), c = box([en], scale);
@@ -121,4 +121,41 @@ export function readLines(src, data, scale) {
   for (const l of lines) l.yellow = l.lum == null || top - base < 12 ? null : Math.max(0, Math.min(1, (l.lum - base) / (top - base)));
   lines.sort((a, b) => a.y - b.y);
   return lines;
+}
+
+// Nombres de la colonne de droite (compteurs du panneau). Un libellé sur deux lignes a son nombre centré entre
+// les deux : l'OCR de la page le rate ou le lit mal (« “ », « ! », « 9 » pour 0). On relit donc cette colonne
+// seule, chiffres uniquement, et on rattache chaque nombre à la ligne de texte la plus proche (line.num).
+export async function readCounts(pre, data, lines) {
+  const words = (data.blocks || []).flatMap(b => b.paragraphs || []).flatMap(p => p.lines || []).flatMap(l => l.words || []);
+  const W = pre.width;
+  // Bord gauche de la colonne : les nombres bien lus en fin de ligne ; sinon le dernier cinquième
+  const nums = words.filter(w => /^[\(\[]?[0-9oOQ]{1,4}[\)\]]?$/.test(w.text) && w.bbox.x0 > W * 0.55);
+  const xs = nums.map(w => w.bbox.x0).sort((a, b) => a - b), xe = nums.map(w => w.bbox.x1).sort((a, b) => a - b);
+  const x0 = Math.max(0, (xs.length >= 3 ? xs[Math.floor(xs.length * 0.2)] : W * 0.8) - W * 0.03);
+  const x1 = Math.min(W, (xe.length >= 3 ? xe[Math.floor(xe.length * 0.8)] : W * 0.95) + W * 0.03);
+  // bande agrandie ×2 avec une marge blanche : une image très étroite est mal découpée par l'OCR
+  const K = 2, PAD = 40, cw = Math.round(x1 - x0);
+  const c = document.createElement('canvas'); c.width = cw * K + PAD * 2; c.height = pre.height * K;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(pre, x0, 0, cw, pre.height, PAD, 0, cw * K, pre.height * K);
+  // noir sur blanc franc : le fond gris du panneau gêne la découpe en lignes
+  const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const t = d[i] < 140 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = t; d[i + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '6' });
+  let res;
+  try { res = (await worker.recognize(c, {}, { text: true, blocks: true })).data; }
+  finally { await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' }); }
+  const found = (res.blocks || []).flatMap(b => b.paragraphs || []).flatMap(p => p.lines || []).flatMap(l => l.words || [])
+    .filter(w => /^[0-9oO]{1,4}$/.test(w.text) && (w.confidence ?? 100) > 40);
+  const txt = lines.filter(l => /[A-Za-zÀ-ÿ]{3,}/.test(l.text) && l.y1 != null);
+  for (const w of found) {
+    const cy = (w.bbox.y0 + w.bbox.y1) / 2 / K;
+    let best = null;
+    for (const l of txt) { const d = cy < l.y ? l.y - cy : cy > l.y1 ? cy - l.y1 : 0; if (!best || d < best.d) best = { d, l }; }
+    if (best && best.d < (best.l.y1 - best.l.y) * 1.2) { best.l.num = parseInt(w.text.replace(/[oO]/g, '0'), 10); best.l.numY = cy; }
+  }
+  return found.length;
 }

@@ -260,3 +260,19 @@ test('réserve : Fertile seule ; les nombres des cases décochées (Stérile 13)
   const r2 = checkStep(step, parsePanel(lines.map(l => l.text.includes('Non féconde') ? { ...l, yellow: 0.9 } : l), { tab: 'etable' }));
   assert.ok(r2.errors.includes('Fertilité : décocher Non féconde'));
 });
+
+test('scan : libellés sur deux lignes, nombres relus dans la colonne, liste sans titre visible', () => {
+  // OCR réel (panneau défilé jusqu'aux couleurs) ; num : nombre relu dans la colonne de droite
+  const L = (text, num) => ({ text, yellow: null, num });
+  const p = parsePanel([
+    L('ETABLE         ENCLOS'),
+    L('(O Muldo Amande        0', 0), L('(GO Muldo Doré           1', 1),
+    L('Muldo Doré et', 0), L('Q  Amande                  “'),
+    L('[ Muldo Doré et Indigo 1', 1),
+    L('Muldo Doré et'), L('OJ orchidée                  9', 0),
+    L('Muldo Orchidée et'), L('0  Pourpre'), L('1', 1),
+    L('Muldo Ébène et'), L('(1)  Bniirnre                   0', 0),
+  ]);
+  assert.deepEqual(p.couleurs, { 'muldo:Amande': 0, 'muldo:Doré': 1, 'muldo:Doré|Amande': 0, 'muldo:Doré|Indigo': 1, 'muldo:Doré|Orchidée': 0, 'muldo:Orchidée|Pourpre': 1, 'muldo:Ebène|Pourpre': 0 });
+  assert.deepEqual(p.unread, []);
+});

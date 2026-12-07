@@ -660,7 +660,8 @@ async function scanImage(canvas) {
     sc.preview = pre.toDataURL('image/png');
     const data = await cap.ocr(pre);
     const lines = cap.readLines(canvas, data, pre.scale);
-    sc.raw = lines.length ? lines.map(l => `${l.yellow == null ? '·' : l.yellow > 0.5 ? '■' : l.yellow < 0.25 ? '□' : '?'} ${l.lum != null ? Math.round(l.lum) : '   '} ${l.text}`).join('\n') + (lines.tab ? `\nonglet actif : ${lines.tab}` : '') : data.text;
+    try { await cap.readCounts(pre, data, lines); } catch { /* sans relecture des nombres, on garde ceux du texte */ }
+    sc.raw = lines.length ? lines.map(l => `${l.yellow == null ? '·' : l.yellow > 0.5 ? '■' : l.yellow < 0.25 ? '□' : '?'} ${l.lum != null ? Math.round(l.lum) : '   '} ${l.text}${l.num != null ? `  [${l.num}]` : ''}`).join('\n') + (lines.tab ? `\nonglet actif : ${lines.tab}` : '') : data.text;
     (sc.pending[cur.id] ||= []).push(parsePanel(lines.length ? lines : data.text, { tab: lines.tab ?? null }));
   } catch (e) { sc.error = 'Lecture impossible : ' + e.message; }
   sc.busy = false; render();
