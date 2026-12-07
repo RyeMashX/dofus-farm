@@ -144,18 +144,43 @@ export async function readCounts(pre, data, lines) {
   const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) { const t = d[i] < 140 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = t; d[i + 3] = 255; }
   g.putImageData(img, 0, 0);
-  await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '6' });
-  let res;
-  try { res = (await worker.recognize(c, {}, { text: true, blocks: true })).data; }
-  finally { await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' }); }
-  const found = (res.blocks || []).flatMap(b => b.paragraphs || []).flatMap(p => p.lines || []).flatMap(l => l.words || [])
-    .filter(w => /^[0-9oO]{1,4}$/.test(w.text) && (w.confidence ?? 100) > 40);
+  // Chaque nombre est une bande de lignes de pixels sombres : on les repère, puis on lit chacune seule (une
+  // lecture de toute la colonne d'un coup en saute parfois)
+  const rows = [];
+  for (let y = 0; y < c.height; y++) {
+    let n = 0;
+    for (let x = PAD; x < c.width - PAD; x++) if (d[(y * c.width + x) * 4] === 0) n++;
+    rows.push(n);
+  }
+  const segs = [];
+  for (let y = 0; y < rows.length; y++) {
+    if (rows[y] < 2) continue;
+    const last = segs[segs.length - 1];
+    if (last && y - last.y1 <= 3 * K) last.y1 = y; else segs.push({ y0: y, y1: y });
+  }
+  const found = [];
+  await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' });
+  try {
+    for (const sg of segs) {
+      const h = sg.y1 - sg.y0 + 1;
+      if (h < 8 * K || h > 60 * K) continue;                                   // trait de séparation, bruit, bloc
+      if (Math.max(...rows.slice(sg.y0, sg.y1 + 1)) > (c.width - 2 * PAD) * 0.8) continue;   // ligne horizontale
+      const m = 12 * K, s = document.createElement('canvas');
+      s.width = c.width; s.height = h + 2 * m;
+      const sgx = s.getContext('2d'); sgx.fillStyle = '#fff'; sgx.fillRect(0, 0, s.width, s.height);
+      sgx.drawImage(c, 0, sg.y0, c.width, h, 0, m, c.width, h);
+      const r = (await worker.recognize(s, {}, { text: true })).data;
+      const t = (r.text || '').replace(/\s+/g, '');
+      if (/^\d{1,4}$/.test(t) && (r.confidence ?? 100) > 30) found.push({ text: t, bbox: { y0: sg.y0, y1: sg.y1 } });
+    }
+  } finally { await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' }); }
   const txt = lines.filter(l => /[A-Za-zÀ-ÿ]{3,}/.test(l.text) && l.y1 != null);
   for (const w of found) {
     const cy = (w.bbox.y0 + w.bbox.y1) / 2 / K;
     let best = null;
     for (const l of txt) { const d = cy < l.y ? l.y - cy : cy > l.y1 ? cy - l.y1 : 0; if (!best || d < best.d) best = { d, l }; }
-    if (best && best.d < (best.l.y1 - best.l.y) * 1.2) { best.l.num = parseInt(w.text.replace(/[oO]/g, '0'), 10); best.l.numY = cy; }
+    if (best && best.d < (best.l.y1 - best.l.y) * 1.2) { best.l.num = parseInt(w.text, 10); best.l.numY = cy; }
   }
+  lines.numsRead = found.length;
   return found.length;
 }

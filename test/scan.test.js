@@ -276,3 +276,12 @@ test('scan : libellés sur deux lignes, nombres relus dans la colonne, liste san
   assert.deepEqual(p.couleurs, { 'muldo:Amande': 0, 'muldo:Doré': 1, 'muldo:Doré|Amande': 0, 'muldo:Doré|Indigo': 1, 'muldo:Doré|Orchidée': 0, 'muldo:Orchidée|Pourpre': 1, 'muldo:Ebène|Pourpre': 0 });
   assert.deepEqual(p.unread, []);
 });
+
+test('scan : nombre de la colonne manquant sur un libellé en deux lignes, le « 9 » du texte est ignoré', () => {
+  const L = (text, num) => ({ text, yellow: null, num });
+  const lines = [L('COULEURS'), L('(7 Muldo Doré et Indigo 0', 0), L('Muldo Doré et'), L('Q Orchidée           9'), L('Muldo Doré et'), L('Q Pourpre', 0)];
+  lines.numsRead = 2;
+  const p = parsePanel(lines);
+  assert.equal(p.couleurs['muldo:Doré|Orchidée'], undefined);
+  assert.equal(p.couleurs['muldo:Doré|Pourpre'], 0);
+});

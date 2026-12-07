@@ -103,6 +103,8 @@ export function parsePanel(text, extra = {}) {
   let section = null, pending = null;
   const ranges = [], serNums = [];
   const src = Array.isArray(text) ? text : String(text).split('\n').map(t => ({ text: t, yellow: null }));
+  // colonne des nombres relue à part : pour un libellé sur deux lignes, le nombre lu dans le texte n'est pas fiable
+  const strip = Array.isArray(text) && text.numsRead > 0;
   for (const L of src) {
     const raw = L.text;
     const line = raw.trim();
@@ -150,7 +152,7 @@ export function parsePanel(text, extra = {}) {
     if (pending) {
       const comb = contMatch(pending.label, label, ITEMS[section]), own = bestMatch(label, ITEMS[section]);
       if (comb && (!own || comb.s >= own.s)) {
-        const n2 = count ?? pending.count;
+        const n2 = (strip ? L.num ?? null : count) ?? pending.count;
         mark(comb);
         if (n2 != null) { out[section][comb.v] = n2; pending = null; }
         else pending = { label: comb.c, count: null, m: comb };
@@ -160,7 +162,7 @@ export function parsePanel(text, extra = {}) {
       pending = null;
     }
     // Libellé incomplet (finit par « et ») ou sans nombre : on attend la ligne suivante
-    if (/(^| )et$/.test(label)) { pending = { label, count, m: null, raw: line }; continue; }
+    if (/(^| )et$/.test(label)) { pending = { label, count: strip ? L.num ?? null : count, m: null, raw: line }; continue; }
     const m = bestMatch(label, ITEMS[section]);
     if (count == null) { mark(m); pending = { label, count: null, m, raw: line }; continue; }
     if (m) { out[section][m.v] = count; mark(m); }
