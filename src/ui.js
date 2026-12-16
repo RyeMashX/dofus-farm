@@ -752,10 +752,20 @@ function viewCapture(c) {
   const form = `<div class="card"><h2>Saisie manuelle (secours)</h2>
     <p class="note">Dans l'étable : filtre Type ${esc(SPECIES[sp].label)} et Génération 1, puis le filtre Sérénité bande par bande. Compte chaque couleur et chaque sexe, et note-les dans la colonne de la bande.</p>
     <table class="grid capt"><tr><th colspan="2"></th>${BANDS.map(b => `<th title="${esc(bandLabel(b.id))}">B${b.id + 1}<br><span class="muted small">${esc(b.lo)}<br>${esc(b.hi)}</span></th>`).join('')}</tr>
-    ${colors.flatMap(col => ['M', 'F'].map(sx => `<tr class="${sx === 'M' ? 'tm1' : 'tm2'}">${sx === 'M' ? `<td class="tdm" rowspan="2">${ico(typeKey(sp, [col]))}<span class="tdm-n">${esc(col)}</span></td>` : ''}<td class="tds">${sexIcon(sx)}</td>${BANDS.map(b => `<td><input class="num tiny" type="number" min="0" data-cap="${esc(col)}|${sx}|${b.id}"></td>`).join('')}</tr>`)).join('')}
+    ${colors.flatMap(col => ['M', 'F'].map(sx => `<tr class="${sx === 'M' ? 'tm1' : 'tm2'}">${sx === 'M' ? `<td class="tdm" rowspan="2">${ico(typeKey(sp, [col]))}<span class="tdm-n">${esc(col)}</span></td>` : ''}<td class="tds">${sexIcon(sx)}</td>${BANDS.map(b => { const key = `${col}|${sx}|${b.id}`; return `<td><input class="num tiny" type="number" min="0" data-cap="${esc(key)}" value="${esc(capDraft()[key] ?? '')}"></td>`; }).join('')}</tr>`)).join('')}
     </table><div class="row"><button class="primary" data-act="saveCaptures">Enregistrer les captures</button><span class="muted small" id="capmsg"></span></div></div>`;
   return sum + scanCard + form;
 }
+
+// Saisie manuelle des captures : gardée à chaque frappe (et dans le navigateur), pour qu'un rafraîchissement de
+// la page ou un rechargement ne vide pas ce qui est déjà noté
+const CAP_KEY = 'elevage-capdraft';
+const capDraft = () => { if (!ui.capDraft) { try { ui.capDraft = JSON.parse(localStorage.getItem(CAP_KEY) || '{}'); } catch { ui.capDraft = {}; } } return ui.capDraft; };
+const capDraftSet = (key, val) => {
+  const d = capDraft();
+  if (val === '' || val == null) delete d[key]; else d[key] = val;
+  try { Object.keys(d).length ? localStorage.setItem(CAP_KEY, JSON.stringify(d)) : localStorage.removeItem(CAP_KEY); } catch { /* stockage indisponible */ }
+};
 
 // Prix manquants pour juger l'Optimakina : la liste exacte, pour savoir quoi remplir dans ⚙
 const missingPrices = () => {
@@ -1284,6 +1294,7 @@ function onClick(ev) {
         S = act(S, 'capture', { type: typeKey(sp, [col]), sex, band: +band, n: +i.value });
         total += +i.value;
       }
+      ui.capDraft = {}; try { localStorage.removeItem(CAP_KEY); } catch { /* rien */ }
       save(S); render(); $('#capmsg').textContent = `${total} captures enregistrées.`; done(`${total} captures enregistrées`);
       break;
     }
@@ -1359,7 +1370,8 @@ function onPaste(ev) {
   ev.preventDefault();
   cap.fromBlob(item.getAsFile()).then(scanImage);
 }
-function bind(doc) { doc.addEventListener('click', onClick); doc.addEventListener('change', onChange); doc.addEventListener('paste', onPaste); }
+function onInput(ev) { if (ev.target.dataset?.cap) capDraftSet(ev.target.dataset.cap, ev.target.value); }
+function bind(doc) { doc.addEventListener('click', onClick); doc.addEventListener('input', onInput); doc.addEventListener('change', onChange); doc.addEventListener('paste', onPaste); }
 bind(document);
 
 // ---- Fenêtre flottante (Document Picture-in-Picture, Chrome/Edge) ----------------
