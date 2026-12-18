@@ -486,3 +486,15 @@ test('recette : sans gen 2 en stock, le plan passe par les parents faisables ave
   assert.deepEqual([...plan.recipeOf['muldo:Roux']].sort(), ['muldo:Doré|Ebène', 'muldo:Doré|Pourpre']);
   assert.ok(!plan.capture['muldo:Indigo']);
 });
+
+test('Accouplements : la première génération incomplète passe avant la chaîne principale', () => {
+  const s = newState();
+  const fec = (type, sex, n) => { for (let i = 0; i < n; i++) s.mounts.push({ id: `${type}${sex}${i}`, type, sex, state: 'feconde', level: 90 }); };
+  fec('muldo:Doré', 'M', 3); fec('muldo:Pourpre', 'F', 3); fec('muldo:Indigo', 'F', 1);
+  s.created = { 'muldo:Doré': 1, 'muldo:Pourpre': 1, 'muldo:Indigo': 1, 'muldo:Doré|Pourpre': 1 };
+  // Doré et Pourpre sert une génération lointaine (priorité 6), Doré et Indigo manque juste pour compléter la G2
+  const plan = { sp: 'muldo', g0: 2, conf: 0.8, attempts: { 'muldo:Doré|Pourpre': 5, 'muldo:Doré|Indigo': 1 }, prio: { 'muldo:Doré|Pourpre': 6, 'muldo:Doré|Indigo': 2 }, pStd: () => 0.71, V: {} };
+  const { couples } = pairings(s, plan);
+  assert.equal(couples[0].target, 'muldo:Doré|Indigo');
+  assert.equal(couples.filter(c => c.target === 'muldo:Doré|Pourpre').length, 2);
+});

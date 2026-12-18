@@ -789,11 +789,19 @@ export function pairings(state, plan) {
     for (const r of t.recipes) cands.push({ k, r, want, score: (plan.prio[k] || 0) * 10 + ((state.created || {})[k] ? 0 : 5) + t.gen });
   }
   cands.sort((a, b) => b.score - a.score);
+  // D'abord compléter la première génération incomplète : pour chaque type encore jamais obtenu de cette
+  // génération, assez d'essais pour en avoir un (au niveau de confiance du plan), avant le reste
+  const conf = plan.conf ?? 0.8;
+  const nOne = k => { const p = Math.max(0.01, Math.min(1, plan.pStd?.(k) ?? 0.5)); return p >= 1 ? 1 : Math.max(1, Math.ceil(Math.log(1 - conf) / Math.log(1 - p))); };
+  const first = cands.filter(c => TYPES[c.k].gen === plan.g0 && !(state.created || {})[c.k])
+    .map(c => ({ ...c, want: Math.min(c.want, nOne(c.k)) }))
+    .sort((a, b) => TYPES[a.k].name.localeCompare(TYPES[b.k].name) || b.score - a.score);
   const done = {}, out = [];
+  for (const list of [first, cands]) {
   let progress = true;
   while (progress) {
     progress = false;
-    for (const c of cands) {
+    for (const c of list) {
       if ((done[c.k] || 0) >= c.want) continue;
       const [a, b] = c.r;
       let pa = null, pb = null;
@@ -812,6 +820,7 @@ export function pairings(state, plan) {
       out.push({ target: c.k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
       progress = true;
     }
+  }
   }
   const usedIds = new Set(out.flatMap(c => [c.a.id, c.b.id]));
   const idle = fec.filter(m => !usedIds.has(m.id));
