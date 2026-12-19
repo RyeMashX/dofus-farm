@@ -245,6 +245,7 @@ function lotCard(l, c) {
   return `<div class="card"><div class="title"><h2>Enclos ${l.n} : montures à placer</h2><span class="badge">${l.ids.length}/10</span></div>
     <div class="row">${filterHint(l.band)}</div>${groupTiles(l.ids)}
     ${l.ids.length < 6 ? `<p class="note">Enclos à moitié vide : le carburant coûte autant que pour 10 montures. Si tu peux attendre, capture d'abord d'autres montures de cette bande.</p>` : ''}
+    ${l.partners ? `<p class="note">Dont ${l.partners} partenaire${l.partners > 1 ? 's' : ''} de fécondes qui attendent déjà : ${l.partners > 1 ? 'elles débloqueront' : 'elle débloquera'} des accouplements dès la fin du lot.</p>` : ''}
     ${l.needed < l.ids.length ? `<p class="note">Dont ${l.ids.length - l.needed} en complément : pas utiles tout de suite, mais rendues fécondes sans surcoût.</p>` : ''}
     ${stepInstr({ ...e, lot: null }, 0, { ...steps[0], band: l.band }, e.xpGauge, `l${l.n}b${l.band}`)}
     <div class="row"><button class="primary" data-act="startLot" data-n="${l.n}">Montures placées</button>

@@ -708,6 +708,16 @@ export function chooseLots(state, plan, enclosNs) {
   const needLeft = { ...plan.fromEtable };
   const sexAhead = {};
   for (const [k, c] of Object.entries(plan.inv)) sexAhead[k] = { M: c.feconde.M + c.lot.M, F: c.feconde.F + c.lot.F };
+  // Partenaires de fécondes qui attendent : dans un couple prévu, l'un est déjà féconde et l'autre attend en
+  // étable. Les rendre fécondes d'abord, sinon la féconde reste immobilisée sans accouplement possible.
+  const byId = new Map(state.mounts.map(m => [m.id, m]));
+  const ready = m => m && m.state === 'feconde' && !m.loc;
+  const partners = new Set();
+  for (const list of Object.values(plan.couples || {})) for (const x of list) {
+    const a = byId.get(x.a), b = byId.get(x.b);
+    if (ready(a) && b && b.state === 'fertile' && !b.loc) partners.add(b.id);
+    if (ready(b) && a && a.state === 'fertile' && !a.loc) partners.add(a.id);
+  }
   const out = [];
   for (const n of enclosNs) {
     let best = null;
@@ -728,9 +738,16 @@ export function chooseLots(state, plan, enclosNs) {
       ];
       const pick = [], sx = {};
       let score = 0;
-      for (const [k, need, w] of tiers) {
-        const list = byType[k], want = Math.min(need, list.length, 10 - pick.length);
-        const cnt = { ...(sexAhead[k] || { M: 0, F: 0 }) };
+      const nl = {};
+      for (const m of cand.filter(m => partners.has(m.id)).slice(0, 10)) {
+        pick.push(m); score += 20; nl[m.type] = (nl[m.type] || 0) + 1;
+        (sx[m.type] ||= { ...(sexAhead[m.type] || { M: 0, F: 0 }) })[m.sex]++;
+      }
+      for (const [k, need0, w] of tiers) {
+        const list = byType[k].filter(m => !pick.includes(m)), need = need0 - (nl[k] || 0);
+        if (need <= 0) continue;
+        const want = Math.min(need, list.length, 10 - pick.length);
+        const cnt = { ...(sx[k] || sexAhead[k] || { M: 0, F: 0 }) };
         const rem = { M: list.filter(m => m.sex === 'M'), F: list.filter(m => m.sex === 'F') };
         // montures réservées par le plan d'abord : elles ont le bon sexe pour former les couples prévus
         const res = list.filter(m => plan.reserved?.has(m.id));
@@ -748,11 +765,12 @@ export function chooseLots(state, plan, enclosNs) {
         if (pick.length >= 10) break;
       }
       if (!pick.length) continue;
+      pick.partners = pick.filter(m => partners.has(m.id)).length;
       const fillers = cand.filter(m => !pick.includes(m))
         .sort((x, y) => (TYPES[x.type].sp === plan.sp ? 0 : 1) - (TYPES[y.type].sp === plan.sp ? 0 : 1) || TYPES[y.type].gen - TYPES[x.type].gen);
       const fill = fillers.slice(0, 10 - pick.length);
       score += fill.length * 0.05;
-      if (!best || score > best.score) best = { n, band: b.id, score, ids: [...pick, ...fill].map(m => m.id), needed: pick.length, sx };
+      if (!best || score > best.score) best = { n, band: b.id, score, ids: [...pick, ...fill].map(m => m.id), needed: pick.length, partners: pick.partners, sx };
     }
     if (!best) { out.push({ n, band: null, ids: [] }); continue; }
     for (const id of best.ids) used.add(id);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPES, TYPES_BY_SP, BANDS } from '../src/data.js';
-import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus } from '../src/engine.js';
+import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus, summarize } from '../src/engine.js';
 import { newState, act } from '../src/store.js';
 
 test('catalogue : nombres de types par espèce', () => {
@@ -497,4 +497,20 @@ test('Accouplements : la première génération incomplète passe avant la chaî
   const { couples } = pairings(s, plan);
   assert.equal(couples[0].target, 'muldo:Doré|Indigo');
   assert.equal(couples.filter(c => c.target === 'muldo:Doré|Pourpre').length, 2);
+});
+
+test('Lots : les partenaires des fécondes en attente passent en premier', () => {
+  const s = newState();
+  const add = (id, type, sex, state, band) => s.mounts.push({ id, type, sex, state, band, level: state === 'feconde' ? 80 : 1 });
+  add(1, 'muldo:Doré|Indigo', 'M', 'feconde', 2); add(2, 'muldo:Doré|Indigo', 'M', 'feconde', 2);
+  add(3, 'muldo:Doré|Pourpre', 'F', 'fertile', 1); add(4, 'muldo:Doré|Pourpre', 'F', 'fertile', 1);
+  for (let i = 0; i < 10; i++) add(10 + i, 'muldo:Doré', i % 2 ? 'M' : 'F', 'fertile', 3);
+  const plan = {
+    sp: 'muldo', inv: {}, prio: { 'muldo:Doré': 3, 'muldo:Doré|Pourpre': 3 }, reserved: new Set(),
+    fromEtable: { 'muldo:Doré': 10, 'muldo:Doré|Pourpre': 2 },
+    couples: { 'muldo:Roux': [{ r: ['muldo:Doré|Pourpre', 'muldo:Doré|Indigo'], a: 3, b: 1 }, { r: ['muldo:Doré|Pourpre', 'muldo:Doré|Indigo'], a: 4, b: 2 }] },
+  };
+  const [lot] = chooseLots(s, plan, [1]);
+  assert.equal(lot.band, 1);
+  assert.ok(lot.ids.includes(3) && lot.ids.includes(4));
 });
