@@ -749,3 +749,6 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .aty .mki, .cp-why .aty .mki { width: 14px; height: 14px; color: #5DCAA5; margin: 0; }
 .badge.aty-b { background: #0f3a30; color: #5DCAA5; border-color: #1D9E75; }
 .oc-i { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; }
+.aty-card h2 { display: flex; align-items: center; gap: 6px; } .aty-card h2 .mki { color: #5DCAA5; width: 18px; height: 18px; }
+.aty-r { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.aty-r:first-of-type { border-top: 0; } .aty-p { display: inline-flex; align-items: center; gap: 5px; } .aty-r > button { margin-left: auto; }

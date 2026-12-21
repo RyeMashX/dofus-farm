@@ -296,9 +296,10 @@ const outcomeList = (o, opti) => {
   return o.list.map(x => `<span class="oc-i">${mtag(x.k)}<b class="small">${(x.p * f * 100).toFixed(1).replace('.', ',')} %</b></span>`).join('');
 };
 // Parents d'une monture : deux listes de types, « inconnus » par défaut
+const parentOpts = (sp, sel) => `<option value="">inconnu</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<optgroup label="G${g}">${TYPES_BY_SP[sp].filter(t => t.gen === g).map(t => `<option value="${t.key}" ${t.key === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}`;
 function genealogyEditor(m) {
   const sp = TYPES[m.type].sp, kp = knownParents(m);
-  const opts = sel => `<option value="">inconnu</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<optgroup label="G${g}">${TYPES_BY_SP[sp].filter(t => t.gen === g).map(t => `<option value="${t.key}" ${t.key === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}`;
+  const opts = sel => parentOpts(sp, sel);
   return `<div class="gen-ed">${mtag(m.type, sexIcon(m.sex))}${isAtypical(m) ? atyChip('Lignée atypique : un parent de génération égale ou plus haute') : ''}
     <span class="muted small">parents</span><select id="gpa${m.id}" class="tiny-sel">${opts(kp[0])}</select><select id="gpb${m.id}" class="tiny-sel">${opts(kp[1])}</select>
     <button class="small secondary" data-act="setParents" data-id="${m.id}">Enregistrer</button></div>`;
@@ -491,10 +492,36 @@ function etableCard(c) {
   const total = S.mounts.filter(m => !m.loc).length;
   const multi = sps.length > 1;
   return `<div class="card"><div class="title"><h2 style="white-space:nowrap">Étable${multi ? ` <span class="muted small" style="font-weight:500">${total}</span>` : ` · ${SPECIES[focus].plural}`}</h2><button class="small ${ui.open === 'addm' ? 'primary' : 'secondary'}" data-act="toggle" data-k="addm">${ui.open === 'addm' ? 'Terminer' : 'Modifier'}</button></div>
-    ${sps.map(sp => etMatrix(sp, multi, sp === focus)).join('')}${ui.open === 'addm' ? etableEdit() : ''}</div>`;
+    ${sps.map(sp => etMatrix(sp, multi, sp === focus)).join('')}${ui.open === 'addm' ? etableEdit() : ''}</div>${atypicalCard()}`;
+}
+// Montures à lignée atypique (un parent de génération égale ou plus haute) : à part, une ligne chacune
+function atypicalCard() {
+  const sp = S.settings.species;
+  const ms = S.mounts.filter(m => !m.loc && TYPES[m.type]?.sp === sp && isAtypical(m))
+    .sort((a, b) => TYPES[a.type].gen - TYPES[b.type].gen || gameNameCmp(TYPES[a.type].name, TYPES[b.type].name));
+  const st = m => m.state === 'feconde' ? 'féconde' : m.state === 'sterile' ? 'stérile' : m.band == null ? 'fertile' : `fertile · B${m.band + 1}`;
+  const rows = ms.map(m => `<div class="aty-r">${atyChip('Lignée atypique')}${gsq(TYPES[m.type].gen)}${mtag(m.type, sexIcon(m.sex))}<span class="muted small">${st(m)}${m.state !== 'fertile' ? ` · niv ${m.level || 1}` : ''}</span>
+      <span class="aty-p"><span class="muted small">parents</span>${knownParents(m).map(k => mtag(k)).join('<span class="muted">×</span>')}</span>
+      <button class="small secondary" data-act="clearParents" data-id="${m.id}" title="Effacer sa généalogie : elle redevient une monture ordinaire">Retirer</button></div>`).join('');
+  // déclarer une monture atypique repérée en jeu
+  const groups = new Map();
+  for (const m of S.mounts) if (!m.loc && TYPES[m.type]?.sp === sp && !isAtypical(m) && TYPES[m.type].gen >= 2) {
+    const key = `${m.type}|${m.sex}|${m.state}`;
+    if (!groups.has(key)) groups.set(key, m);
+  }
+  const opts = [...groups.values()].sort((a, b) => TYPES[a.type].gen - TYPES[b.type].gen || gameNameCmp(TYPES[a.type].name, TYPES[b.type].name))
+    .map(m => `<option value="${m.id}">${esc(tname(m.type))} ${m.sex === 'M' ? '♂' : '♀'} · ${st(m)}</option>`).join('');
+  const open = ui.open === 'atyAdd';
+  const add = open ? `<div class="form"><div class="row small"><select id="atm">${opts}</select></div>
+    <div class="row small"><span class="muted small">parents</span><select id="gpanew" class="tiny-sel">${parentOpts(sp)}</select><select id="gpbnew" class="tiny-sel">${parentOpts(sp)}</select>
+      <button class="small primary" data-act="setParents" data-pick="atm">Enregistrer</button></div>
+    <p class="note">Les parents tels que le jeu les affiche dans la fiche de la monture (Généalogie).</p></div>` : '';
+  if (!ms.length && !open) return `<div class="card aty-card"><div class="title"><h2>${ATY_ICO} Lignées atypiques</h2><button class="small secondary" data-act="toggle" data-k="atyAdd">Déclarer</button></div><p class="note">Aucune. Une monture née d'un accouplement raté (un parent de génération égale ou plus haute qu'elle) apparaîtra ici.</p></div>`;
+  return `<div class="card aty-card"><div class="title"><h2>${ATY_ICO} Lignées atypiques <span class="muted small" style="font-weight:500">${ms.length}</span></h2><button class="small ${open ? 'primary' : 'secondary'}" data-act="toggle" data-k="atyAdd">${open ? 'Fermer' : 'Déclarer'}</button></div>
+    <p class="note">Hors des recettes normales : leurs bébés partent vers d'autres types. L'outil leur cherche un partenaire dans Accouplement.</p>${rows}${add}</div>`;
 }
 function etMatrix(sp, multi, isFocus) {
-  const all = S.mounts.filter(m => !m.loc && TYPES[m.type]?.sp === sp);
+  const all = S.mounts.filter(m => !m.loc && TYPES[m.type]?.sp === sp && !isAtypical(m));   // les atypiques ont leur section
   const unk = all.some(m => m.state === 'fertile' && m.band == null);
   const cols = [...BANDS.map(b => ({ id: 'b' + b.id, h: 'B' + (b.id + 1), t: bandLabel(b.id), f: m => m.state === 'fertile' && m.band === b.id })),
     ...(unk ? [{ id: 'b?', h: '?', t: 'Sérénité inconnue', f: m => m.state === 'fertile' && m.band == null }] : []),
@@ -1268,8 +1295,11 @@ function onClick(ev) {
       break;
     }
     case 'freePick': ui.freeA = $('#fa').value; ui.freeB = $('#fb').value; render(); break;
+    case 'clearParents': run('editMount', { id: +t.dataset.id, patch: { parents: undefined } }); done('Généalogie effacée'); break;
     case 'setParents': {
-      const id = +t.dataset.id, x = $('#gpa' + id).value, y = $('#gpb' + id).value;
+      const id = t.dataset.pick ? +$('#' + t.dataset.pick).value : +t.dataset.id, sfx = t.dataset.pick ? 'new' : id;
+      const x = $('#gpa' + sfx).value, y = $('#gpb' + sfx).value;
+      if (t.dataset.pick) ui.open = null;
       run('editMount', { id, patch: { parents: x && y ? [x, y] : undefined } }); done(x && y ? 'Généalogie enregistrée' : 'Généalogie effacée'); break;
     }
     case 'clone': {
