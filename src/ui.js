@@ -892,7 +892,8 @@ function freeMateForm() {
 function groupClones(list) {
   const by = new Map();
   for (const cl of list) {
-    const k = [cl.a.type + cl.a.sex, cl.b.type + cl.b.sex].sort().join('|') + cl.useful + cl.both;
+    const g = m => m.type + m.sex + knownParents(m).join('+');           // une généalogie différente ne se regroupe pas
+    const k = [g(cl.a), g(cl.b)].sort().join('|') + cl.useful + cl.both;
     by.has(k) ? by.get(k).n++ : by.set(k, { ...cl, n: 1 });
   }
   return [...by.values()];
@@ -900,10 +901,13 @@ function groupClones(list) {
 // Une ligne de clonage (compacte), avec la saisie du résultat quand on clique « Fait »
 function cloneRow(cl) {
   const key = 'cl' + cl.a.id + '-' + cl.b.id, open = ui.open === key;
-  const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex;
-  const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}>${mtag(m.type, sexIcon(m.sex))}</label>`;
+  // même type et même sexe : rien à choisir, sauf si les deux généalogies diffèrent (le clone garde celle de la monture clonée)
+  const sameGen = knownParents(cl.a).join('+') === knownParents(cl.b).join('+');
+  const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex && sameGen;
+  const lin = m => isAtypical(m) ? `${atyChip(`Lignée atypique : parents ${knownParents(m).map(tname).join(' et ')}`)}` : '';
+  const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}><span class="cl-ob">${mtag(m.type, sexIcon(m.sex))}${lin(m)}${!sameGen && cl.a.type === cl.b.type ? `<span class="muted small">${knownParents(m).length ? knownParents(m).map(tname).join(' × ') : 'lignée normale'}</span>` : ''}</span></label>`;
   const half = cl.useful && !cl.both && !same;
-  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}${mtag(cl.a.type, sexIcon(cl.a.sex))}<span class="cl-x">+</span>${mtag(cl.b.type, sexIcon(cl.b.sex))}
+  return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}<span class="cl-m">${mtag(cl.a.type, sexIcon(cl.a.sex))}${lin(cl.a)}</span><span class="cl-x">+</span><span class="cl-m">${mtag(cl.b.type, sexIcon(cl.b.sex))}${lin(cl.b)}</span>
       <span class="cl-n">${cl.n > 1 ? `<b title="${cl.n} paires identiques">×${cl.n}</b>` : ''}${half ? '<span class="cl-h" title="Un seul des deux types sert au plan : une chance sur deux">½</span>' : ''}</span>
       <button class="small ${open || !cl.useful ? 'secondary' : 'ok'}" data-act="toggle" data-k="${key}" title="J'ai fait ce clonage en jeu : indiquer le résultat">${open ? 'Annuler' : 'Cloné'}</button></div>
     ${open ? `<div class="form cl-f" data-a="${cl.a.id}" data-b="${cl.b.id}" data-key="${key}">

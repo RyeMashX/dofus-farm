@@ -614,8 +614,8 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .cl-os { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .cl-o { cursor: pointer; }
 .cl-o input { position: absolute; opacity: 0; pointer-events: none; }
-.cl-o .mtag { opacity: .45; border: 1px solid transparent; border-radius: 99px; padding-right: 6px; }
-.cl-o input:checked + .mtag { opacity: 1; border-color: var(--accent); }
+.cl-ob { display: inline-flex; align-items: center; gap: 6px; opacity: .45; border: 1px solid transparent; border-radius: 99px; padding: 1px 8px 1px 1px; }
+.cl-o input:checked + .cl-ob { opacity: 1; border-color: var(--accent); }
 .empty-why { margin: 6px 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
 .cl-idle { margin-top: 8px; }
 .cl-idle summary { cursor: pointer; font-size: 13px; color: var(--muted); }
@@ -764,3 +764,4 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .gen-p .gen-r { display: grid; grid-template-columns: 34px minmax(190px, 1.1fr) minmax(150px, 1fr) 12px minmax(150px, 1fr) 26px; align-items: center; gap: 6px; margin: 6px 0; }
 .gen-p { overflow-x: auto; }
 .gen-m { display: inline-flex; align-items: center; gap: 6px; }
+.cl-m { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }

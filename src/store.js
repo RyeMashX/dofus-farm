@@ -246,7 +246,8 @@ export function act(state, type, p = {}, now = Date.now()) {
       const keep = p.keep === 'b' ? b : a;
       s.mounts = s.mounts.filter(m => m.id !== a.id && m.id !== b.id);
       // le clone naît toujours niveau 1 (confirmé en jeu)
-      s.mounts.push(newMount(s, { type: keep.type, sex: keep.sex, band: p.band ?? null, level: 1, xp: 0, origin: 'clone' }));
+      // le clone garde la généalogie de la monture clonée (constaté en jeu)
+      s.mounts.push(newMount(s, { type: keep.type, sex: keep.sex, band: p.band ?? null, level: 1, xp: 0, origin: 'clone', ...(keep.parents ? { parents: [...keep.parents] } : {}) }));
       s.stats.clones++;
       log(s, now, `Clonage → ${TYPES[keep.type].name}`);
       break;
