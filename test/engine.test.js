@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPES, TYPES_BY_SP, BANDS } from '../src/data.js';
-import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus, summarize } from '../src/engine.js';
+import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus, summarize, outcomes, isAtypical } from '../src/engine.js';
 import { newState, act } from '../src/store.js';
 
 test('catalogue : nombres de types par espèce', () => {
@@ -534,4 +534,31 @@ test('Accouplements : parents rares répartis selon les manquants, cohérent apr
   // un Doré et Amande réussi : il en manque 13, il reste 3 Amandes
   const r1 = pairings(mk(3), plan(13, 14));
   assert.deepEqual(count(r1), { 'muldo:Doré|Amande': 1, 'muldo:Ebène|Amande': 2 });
+});
+
+test('Généalogie : bébés possibles d’après les parents (cas observé en jeu)', () => {
+  // Indigo et Pourpre (Indigo × Pourpre) × Ebène et Orchidée née d'un Amande × Ebène raté, niveaux 71, Optimakina
+  const a = { type: 'muldo:Indigo|Pourpre', level: 71, parents: ['muldo:Indigo', 'muldo:Pourpre'] };
+  const b = { type: 'muldo:Ebène|Orchidée', level: 71, parents: ['muldo:Amande', 'muldo:Ebène'] };
+  assert.ok(isAtypical(b) && !isAtypical(a));
+  const o = outcomes(a, b, true);
+  assert.equal(o.gen, 4);
+  assert.deepEqual(o.list.map(x => x.k).sort(), ['muldo:Indigo|Amande', 'muldo:Pourpre|Amande']);
+  for (const x of o.list) assert.ok(Math.abs(x.p - 0.3565) < 1e-9);
+  // cas normal : un seul croisement atteint la génération suivante, avec toute la chance
+  const n = outcomes({ type: 'muldo:Doré|Pourpre', level: 50, parents: ['muldo:Doré', 'muldo:Pourpre'] }, { type: 'muldo:Doré|Indigo', level: 50 });
+  assert.deepEqual(n.list.map(x => x.k), ['muldo:Roux']);
+  assert.equal(n.list[0].p, prob(50, 50, false));
+});
+
+test('Généalogie : une monture atypique n’est pas proposée pour sa recette normale', () => {
+  const s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Indigo|Pourpre', sex: 'M', state: 'feconde', level: 71 });
+  s.mounts.push({ id: 2, type: 'muldo:Ebène|Orchidée', sex: 'F', state: 'feconde', level: 71, parents: ['muldo:Amande', 'muldo:Ebène'] });
+  s.created = { 'muldo:Indigo|Pourpre': 1, 'muldo:Ebène|Orchidée': 1 };
+  const plan = { sp: 'muldo', g0: 3, conf: 0.8, attempts: { 'muldo:Amande': 4 }, prio: { 'muldo:Amande': 3 }, pStd: () => 0.5, V: {},
+    missSex: { 'muldo:Amande': { F: 2, M: 2, any: 0 }, 'muldo:Pourpre|Amande': { F: 0, M: 0, any: 1 } } };
+  const { couples } = pairings(s, plan);
+  assert.equal(couples.length, 1);
+  assert.equal(couples[0].target, 'muldo:Pourpre|Amande');            // pas d'Amande à 5 %, la G4 qui manque
 });

@@ -229,7 +229,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       a.state = b.state = 'sterile';
       delete s.batch;   // ancienne liste figée, plus utilisée
       for (const bb of p.babies || []) {
-        s.mounts.push(newMount(s, { type: bb.type, sex: bb.sex, band: bb.band ?? null, origin: 'naissance' }));
+        s.mounts.push(newMount(s, { type: bb.type, sex: bb.sex, band: bb.band ?? null, origin: 'naissance', parents: [a.type, b.type] }));
         s.created[bb.type] ||= now;
         s.stats.births++;
       }

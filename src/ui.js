@@ -2,7 +2,7 @@
 import { SPECIES, TYPES, TYPES_BY_SP, BANDS, GAUGES, FUELS, SIZES, OPTI_CRAFT_LEVEL, OPTI_PRICES_DEFAULT, ANIMA_PRICES_DEFAULT, NETS, ENCLOS_LEVELS, enclosFromLevel, BASE_COLORS, typeKey, bandLabel, fmtInt, gameNameCmp, childOf } from './data.js';
 import {
   fmtDur, fmtTime, compose, composeText, xpRefill, lotSteps, stepStatus, buildPlan, chooseLots, summarize, pairings,
-  cloneSuggestions, tree, childrenOf, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, stdProb, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
+  cloneSuggestions, tree, childrenOf, outcomes, isAtypical, knownParents, prob, stdLot, levelFromXp, lotCost, filetPrice, netsFor, bestNet, markupFor, optiTable, optiPrice as optiPriceOf, fertCalc, typeValues, stdProb, lotProgress, activeGauges, gaugeNow, activeSet, MAX_ACTIVE, stepNeeds,
 } from './engine.js';
 import { act, load, save, newState, migrate } from './store.js';
 import { parsePanel, scanPlan, stepInstructions, checkStep, mergeParsed, compare, applyScan, scanTotals } from './scan.js';
@@ -278,14 +278,30 @@ function coupleBlock(cp, i, c, n = 1) {
   if (optiOk && animaOk && cp.price < cp.saving && mk.animaPrice < mk.animaSaving) lines.push(`Les deux sont rentables mais une seule makina par accouplement : on garde celle qui rapporte le plus, l'${mk.pick === 'anima' ? 'Animakina' : 'Optimakina'}.`);
   return `<div class="cp">
     <div class="cp-line">${n > 1 ? `<span class="cp-n" title="${n} accouplements identiques à faire">${n}×</span>` : ''}${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
+    ${cp.outcomes && (cp.outcomes.atypical || cp.outcomes.list.length > 1) ? `<div class="cp-oc">${cp.outcomes.atypical ? '<span class="badge acc" title="Un des parents porte un ancêtre de génération plus haute que lui : les bébés possibles changent">lignée atypique</span>' : ''}<span class="muted small">Bébés G${cp.outcomes.gen} possibles :</span> ${outcomeList(cp.outcomes, cp.use)}</div>` : ''}
     <div class="cp-reco">${rec}</div>
     <details class="cp-why"><summary>Pourquoi ?</summary>${lines.map(l => `<p>${l}</p>`).join('')}</details>
+    <details class="cp-why"><summary>Généalogie</summary><p class="muted small">Les parents de chaque monture, tels que le jeu les affiche dans sa fiche. Inconnus : l'outil suppose une lignée normale.</p>${genealogyEditor(cp.a)}${genealogyEditor(cp.b)}</details>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
     ${open ? mateForm(cp.a, cp.b, cp.target, cp.use, mk.pick === 'anima' ? need.sex : need?.sex) : ''}</div>`;
 }
 
+// « Indigo et Amande 35,7 % · Pourpre et Amande 35,7 % »
+const outcomeList = (o, opti) => {
+  const f = opti && o.p < 1 ? Math.min(1, o.p + 0.2) / o.p : 1;
+  return o.list.map(x => `${mtag(x.k)}<b class="small">${(x.p * f * 100).toFixed(1).replace('.', ',')} %</b>`).join(' ');
+};
+// Parents d'une monture : deux listes de types, « inconnus » par défaut
+function genealogyEditor(m) {
+  const sp = TYPES[m.type].sp, kp = knownParents(m);
+  const opts = sel => `<option value="">inconnu</option>${[...new Set(TYPES_BY_SP[sp].map(t => t.gen))].map(g => `<optgroup label="G${g}">${TYPES_BY_SP[sp].filter(t => t.gen === g).map(t => `<option value="${t.key}" ${t.key === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}`;
+  return `<div class="gen-ed">${mtag(m.type, sexIcon(m.sex))}${isAtypical(m) ? '<span class="badge acc">atypique</span>' : ''}
+    <span class="muted small">parents</span><select id="gpa${m.id}" class="tiny-sel">${opts(kp[0])}</select><select id="gpb${m.id}" class="tiny-sel">${opts(kp[1])}</select>
+    <button class="small secondary" data-act="setParents" data-id="${m.id}">Enregistrer</button></div>`;
+}
 function mateForm(a, b, target, opti, wantSex) {
-  const kids = childrenOf(a.type, b.type);
+  const oc = outcomes(a, b);
+  const kids = oc.list.map(x => x.k);
   // Bébé possible : un type de l'arbre des parents ou un croisement entre deux de ces types. L'outil ne garde
   // pas les vrais ancêtres de chaque monture : on les déduit des recettes. Les plus probables d'abord, puis tous
   // les autres types jusqu'à la génération des parents + 1, pour pouvoir saisir n'importe quel résultat.
@@ -300,7 +316,7 @@ function mateForm(a, b, target, opti, wantSex) {
   const cross = take(anc.flatMap((x, i) => anc.slice(i).flatMap(y => childrenOf(x, y))).filter(k => TYPES[k].gen <= maxGen));
   const rest = take(TYPES_BY_SP[sp].filter(t => t.gen <= maxGen).map(t => t.key));
   const babyGroups = [['Cible', kids], ['Parents', par], ['Grands-parents', grand], ['Arrière-grands-parents', great], ['Autres croisements de la lignée', cross], ['Autres types', rest]].filter(([, ks]) => ks.length);
-  const first = kids[0] ?? target;
+  const first = kids.includes(target) ? target : kids[0] ?? target;
   const babyCard = n => {
     const def = n === 1 ? first : '';
     return `<div class="baby${n === 2 ? ' b2' : ''}"${n === 2 ? ' hidden' : ''}>
@@ -310,6 +326,7 @@ function mateForm(a, b, target, opti, wantSex) {
         <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
   };
   return `<div class="form mate" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
+    ${oc.list.length ? `<p class="note">Chances${opti ? ' avec Optimakina' : ''} : ${outcomeList(oc, opti)}${oc.unsure ? ' <span class="muted">(cas non vérifié en jeu)</span>' : ''}</p>` : ''}
     <div class="babies">${babyCard(1)}${babyCard(2)}</div>
     <div class="mate-foot"><button class="secondary small baby-add" data-act="baby2" title="Une monture avec la capacité Reproducteur peut donner deux bébés">+ Bébé 2</button>
       <span class="spacer"></span><button class="primary" data-act="mate">Valider la naissance</button></div></div>`;
@@ -812,7 +829,7 @@ function freeMateForm() {
   const a = +(ui.freeA || fec[0]?.id), b = +(ui.freeB || fec[1]?.id);
   const ma = fec.find(m => m.id === a), mb = fec.find(m => m.id === b);
   return `<div class="form"><div class="row small"><select id="fa">${opt}</select> × <select id="fb">${opt}</select><button class="small" data-act="freePick">Choisir</button></div>
-    ${ma && mb && ui.freeA ? mateForm(ma, mb, childrenOf(ma.type, mb.type)[0], false) : ''}</div>`;
+    ${ma && mb && ui.freeA ? mateForm(ma, mb, outcomes(ma, mb).list[0]?.k ?? childrenOf(ma.type, mb.type)[0], false) : ''}</div>`;
 }
 
 // ---- Onglet Clonage (et extraction des stériles en trop) ----------------------------------------------------------------------
@@ -1247,6 +1264,10 @@ function onClick(ev) {
       break;
     }
     case 'freePick': ui.freeA = $('#fa').value; ui.freeB = $('#fb').value; render(); break;
+    case 'setParents': {
+      const id = +t.dataset.id, x = $('#gpa' + id).value, y = $('#gpb' + id).value;
+      run('editMount', { id, patch: { parents: x && y ? [x, y] : undefined } }); done(x && y ? 'Généalogie enregistrée' : 'Généalogie effacée'); break;
+    }
     case 'clone': {
       const f = t.closest('.form'), band = f.querySelector('.cb').value;
       const keep = f.querySelector(`input[name="ck${f.dataset.key}"]:checked, input[type=hidden][name="ck${f.dataset.key}"]`)?.value || 'a';

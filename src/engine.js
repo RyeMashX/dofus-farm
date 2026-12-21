@@ -471,8 +471,8 @@ export function makinaChoice(oc, need, animaP, markup) {
 // Règle de Charles : l'Optimakina vaut le coup si son prix est inférieur au gain de probabilité
 // multiplié par le coût de refaire une monture du type visé en cas d'échec.
 // Refaire une monture du type visé = refaire les deux parents (perdus) et retenter : (Va + Vb) / p0 + carburant.
-export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup = 0, p0: p0in }) {
-  const p0 = p0in ?? prob(L1, L2, false), p1 = Math.min(1, p0 + OPTI_BONUS);
+export function optiChoice({ gen, L1, L2, parentsValue, price, fert = 0, markup = 0, p0: p0in, share = 1 }) {
+  const p0 = p0in ?? prob(L1, L2, false) * share, p1 = p0in != null ? Math.min(1, p0 + OPTI_BONUS) : prob(L1, L2, true) * share;
   const dp = p1 - p0;
   const redo = parentsValue / p0 + fert;
   const saving = dp * redo * (1 + Math.max(0, markup) / 100);   // un échec coûte aussi du temps et de la peine
@@ -565,6 +565,7 @@ export function buildPlan(state) {
   const pool = {};
   for (const m of [...state.mounts].sort((x, y) => rank(x) - rank(y) || (y.level || 1) - (x.level || 1))) {
     if (TYPES[m.type]?.sp !== sp || m.state === 'sterile') continue;
+    if (isAtypical(m)) continue;          // lignée atypique : ses bébés partent ailleurs (voir outcomes)
     ((pool[m.type] ||= { M: [], F: [] })[m.sex] ||= []).push(m);
   }
   const has = (k, sx) => (pool[k]?.[sx]?.length || 0);
@@ -798,14 +799,42 @@ export function summarize(state, ids) {
 }
 
 // ---- Accouplements ----------------------------------------------------------------------------
+// ---- Bébés possibles d'un accouplement, d'après la généalogie --------------------------------------------
+// Règle observée en jeu : on prend la génération la plus haute parmi les deux montures et leurs parents (GX).
+// La cible est la génération GX+1, avec la chance habituelle (niveaux, Optimakina). Elle se partage entre les
+// croisements « un type côté A × un type côté B » qui donnent une GX+1, au prorata du nombre de croisements qui
+// mènent à chacune. Le reste part dans « Autres » (parents, ancêtres, croisements plus bas).
+// Parents inconnus (monture capturée, clonée ou antérieure à la généalogie) : on suppose une lignée normale.
+export const knownParents = m => (Array.isArray(m?.parents) ? m.parents.filter(k => TYPES[k]) : []);
+// parents connus, sinon ceux de la recette quand le type n'en a qu'une (lignée normale)
+const parentsOf = m => { const k = knownParents(m); if (k.length) return k; const r = TYPES[m.type]?.recipes; return r?.length === 1 ? [...r[0]] : []; };
+export const isAtypical = m => knownParents(m).some(k => TYPES[k].gen >= (TYPES[m.type]?.gen ?? 99));
+export function outcomes(a, b, opti = false) {
+  const A = [a.type, ...parentsOf(a)], B = [b.type, ...parentsOf(b)];
+  const GX = Math.max(...[...A, ...B].map(k => TYPES[k].gen));
+  const w = {};
+  for (const x of A) for (const y of B) for (const k of childrenOf(x, y)) if (TYPES[k].gen === GX + 1) w[k] = (w[k] || 0) + 1;
+  const p = prob(a.level, b.level, opti);
+  let tot = Object.values(w).reduce((s, n) => s + n, 0), unsure = false;
+  if (!tot) {                                    // aucun croisement n'atteint GX+1 : cas non vérifié en jeu
+    for (const k of childrenOf(a.type, b.type)) w[k] = 1;
+    tot = Object.keys(w).length; unsure = true;
+  }
+  const list = Object.entries(w).map(([k, n]) => ({ k, p: p * n / tot })).sort((x, y) => y.p - x.p);
+  return { gen: list.length ? TYPES[list[0].k].gen : GX + 1, p, list, unsure, atypical: isAtypical(a) || isAtypical(b) };
+}
+// Part de la cible dans les bébés de la génération visée (1 pour un accouplement normal)
+export const shareOf = (a, b, k) => { const o = outcomes(a, b); const x = o.list.find(y => y.k === k); return x && o.p ? x.p / o.p : 0; };
+
 // Un accouplement conseillé : réussite, makina, coût
 function makeCouple(state, plan, k, pa, pb) {
   const s = state.settings, sp = plan.sp, gen = TYPES[k].gen;
   const fert = lotCost(s).perMount;
-  const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen) });
+  const share = shareOf(pa, pb, k);
+  const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen), share });
   const mk = makinaChoice({ ...oc, price: optiPrice(s, sp, gen) }, sexNeed(state, plan, k), animaPrice(s, sp, gen), markupFor(s, gen));
   // une seule makina : si l'Animakina rapporte plus, l'Optimakina n'est plus conseillée
-  return { target: k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` };
+  return { target: k, gen, a: pa, b: pb, share, outcomes: outcomes(pa, pb), ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` };
 }
 
 // Accouplements à faire avec les fécondes du moment, recalculés à chaque fois depuis la stratégie. Un parent
@@ -816,8 +845,9 @@ export function pairings(state, plan) {
   const sp = plan.sp;
   const fec = state.mounts.filter(m => m.state === 'feconde' && !m.loc && TYPES[m.type]?.sp === sp)
     .sort((a, b) => (b.level || 1) - (a.level || 1));
+  // montures atypiques à part : leurs bébés partent vers d'autres types (voir plus bas)
   const byKS = {};
-  for (const m of fec) (byKS[m.type + '/' + m.sex] ||= []).push(m);
+  for (const m of fec) if (!isAtypical(m)) (byKS[m.type + '/' + m.sex] ||= []).push(m);
   const take = (k, sex) => byKS[k + '/' + sex]?.[0];
   const cands = [];
   for (const [k, att] of Object.entries(plan.attempts)) {
@@ -858,6 +888,27 @@ export function pairings(state, plan) {
       done[c.k] = (done[c.k] || 0) + 1;
       picks.push({ phase, rank: list.findIndex(x => x.k === c.k) * 1000 + list.indexOf(c), k: c.k, a: pa, b: pb });
     }
+  }
+  // Montures à lignée atypique : avec les fécondes restantes, le partenaire qui donne le plus de chances d'un type
+  // dont la stratégie manque (le plus manquant d'abord)
+  const missing0 = k => { const o = plan.missSex?.[k]; return o ? o.F + o.M + o.any : 0; };
+  const usedNow = new Set(picks.flatMap(p => [p.a.id, p.b.id]));
+  for (const m of fec.filter(m => isAtypical(m))) {
+    if (usedNow.has(m.id)) continue;
+    let best = null;
+    for (const o of fec) {
+      if (o === m || o.sex === m.sex || usedNow.has(o.id)) continue;
+      for (const x of outcomes(m, o).list) {
+        const need = missing0(x.k);
+        if (need <= 0) continue;
+        const score = x.p * (1 + need / 20);
+        if (!best || score > best.score) best = { score, o, k: x.k };
+      }
+    }
+    if (!best) continue;
+    usedNow.add(m.id); usedNow.add(best.o.id);
+    const [pa, pb] = m.sex === 'M' ? [m, best.o] : [best.o, m];
+    picks.push({ phase: 2, rank: 0, k: best.k, a: pa, b: pb });
   }
   picks.sort((x, y) => x.phase - y.phase || x.rank - y.rank);
   const couples = picks.map(p => makeCouple(state, plan, p.k, p.a, p.b));
