@@ -785,8 +785,7 @@ const pricesMissing = () => missingPrices().length > 0;
 function viewFecondation(c) {
   const { couples, idle } = c.pr;
   const list = couples.length
-    ? `<div class="card"><div class="title"><h2>Accouplements à faire</h2><span class="badge ok">${couples.length}</span></div>
-      <p class="note">Classés par priorité : d'abord les types qui manquent pour compléter la génération en cours, puis ce qui fait avancer la génération la plus haute.</p>
+    ? `<div class="card"><div class="title"><h2 title="Classés par priorité : d'abord les types qui manquent pour compléter la génération en cours, puis ce qui fait avancer la génération la plus haute">Accouplements à faire</h2><span class="badge ok">${couples.length}</span></div>
       ${pricesMissing() ? `<p class="note" style="color:var(--accent)">Prix à renseigner dans ⚙ pour juger l'Optimakina : ${esc(missingPrices().join(', '))}.</p>` : ''}
       ${couples.map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
     : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
