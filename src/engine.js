@@ -643,7 +643,12 @@ export function buildPlan(state) {
     const f = recycle ? 0.5 : 1;
     for (const [t, o] of Object.entries(miss)) {
       const d = (demand[t] ||= { M: 0, F: 0, any: 0 });
-      d.M += Math.ceil(o.M * f); d.F += Math.ceil(o.F * f);
+      // arrondi sur le total, puis réparti : arrondir chaque sexe séparément ajoutait parfois une naissance
+      // (3 ♂ + 3 ♀ → 2 + 2 au lieu de 3), et le plan sautait d'un cran au moindre changement de sexe
+      const H = Math.ceil((o.M + o.F) * f);
+      let m = Math.floor(o.M * f), fe = Math.floor(o.F * f);
+      while (m + fe < H) { if (o.M * f - m >= o.F * f - fe && m < o.M) m++; else if (fe < o.F) fe++; else m++; }
+      d.M += m; d.F += fe;
     }
   };
   for (const k of targets) want(k, null, TYPES[k].gen);
@@ -803,23 +808,14 @@ function makeCouple(state, plan, k, pa, pb) {
   return { target: k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` };
 }
 
-// Accouplements à faire avec les fécondes du moment. La liste est figée (state.batch) : un accouplement réussi
-// comme prévu la raccourcit simplement. Elle n'est recalculée que si un accouplement n'a pas donné la cible,
-// si de nouvelles fécondes sont arrivées, ou si un parent prévu n'est plus disponible.
+// Accouplements à faire avec les fécondes du moment, recalculés à chaque fois depuis la stratégie. Un parent
+// rare va, un par un, à la cible à laquelle il manque le plus de montures : la répartition reste la même d'un
+// calcul à l'autre quand un accouplement réussit comme prévu (14/14 avec 4 Amandes donne 2 + 2 ; après une
+// réussite, 13/14 avec 3 Amandes donne 1 + 2), et elle s'adapte si un bébé n'a pas le sexe ou le type attendu.
 export function pairings(state, plan) {
   const sp = plan.sp;
   const fec = state.mounts.filter(m => m.state === 'feconde' && !m.loc && TYPES[m.type]?.sp === sp)
     .sort((a, b) => (b.level || 1) - (a.level || 1));
-  const b0 = state.batch;
-  if (b0 && Array.isArray(b0.pairs) && Array.isArray(b0.fec)) {
-    const known = new Set(b0.fec), byId = new Map(fec.map(m => [m.id, m]));
-    const ok = fec.every(m => known.has(m.id)) && b0.pairs.every(([a, b, k]) => byId.has(a) && byId.has(b) && TYPES[k]);
-    if (ok) {
-      const couples = b0.pairs.map(([a, b, k]) => makeCouple(state, plan, k, byId.get(a), byId.get(b)));
-      const used = new Set(b0.pairs.flat());
-      return { couples, idle: fec.filter(m => !used.has(m.id)), batch: b0, fresh: false };
-    }
-  }
   const byKS = {};
   for (const m of fec) (byKS[m.type + '/' + m.sex] ||= []).push(m);
   const take = (k, sex) => byKS[k + '/' + sex]?.[0];
@@ -837,13 +833,13 @@ export function pairings(state, plan) {
   const first = cands.filter(c => TYPES[c.k].gen === plan.g0 && !(state.created || {})[c.k])
     .map(c => ({ ...c, want: Math.min(c.want, nOne(c.k)) }))
     .sort((a, b) => TYPES[a.k].name.localeCompare(TYPES[b.k].name) || b.score - a.score);
-  // Répartition des fécondes : un accouplement par cible et par tour, pour partager un parent rare entre les
-  // cibles qui en ont besoin ; puis la liste est regroupée par cible, dans l'ordre de priorité
+  // Répartition des fécondes : à chaque pas, l'accouplement possible dont la cible manque le plus (manquantes de
+  // la stratégie moins ce qui est déjà attribué) ; à égalité, la plus prioritaire. Puis regroupement par cible.
+  const missing = k => { const o = plan.missSex?.[k]; return o ? o.F + o.M + o.any : null; };
   const done = {}, picks = [];
   for (const [phase, list] of [[0, first], [1, cands]]) {
-    let progress = true;
-    while (progress) {
-      progress = false;
+    for (;;) {
+      let best = null;
       for (const c of list) {
         if ((done[c.k] || 0) >= c.want) continue;
         const [a, b] = c.r;
@@ -853,18 +849,20 @@ export function pairings(state, plan) {
           if (x && y) { pa = x; pb = y; break; }
         }
         if (!pa) continue;
-        byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
-        done[c.k] = (done[c.k] || 0) + 1;
-        picks.push({ phase, rank: list.findIndex(x => x.k === c.k) * 1000 + list.indexOf(c), k: c.k, a: pa, b: pb });
-        progress = true;
+        const left = (missing(c.k) ?? c.want) - (done[c.k] || 0);
+        if (!best || left > best.left) best = { c, pa, pb, left };
       }
+      if (!best) break;
+      const { c, pa, pb } = best;
+      byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
+      done[c.k] = (done[c.k] || 0) + 1;
+      picks.push({ phase, rank: list.findIndex(x => x.k === c.k) * 1000 + list.indexOf(c), k: c.k, a: pa, b: pb });
     }
   }
   picks.sort((x, y) => x.phase - y.phase || x.rank - y.rank);
   const couples = picks.map(p => makeCouple(state, plan, p.k, p.a, p.b));
-  const batch = { fec: fec.map(m => m.id), pairs: picks.map(p => [p.a.id, p.b.id, p.k]) };
   const usedIds = new Set(couples.flatMap(c => [c.a.id, c.b.id]));
-  return { couples, idle: fec.filter(m => !usedIds.has(m.id)), batch, fresh: true };
+  return { couples, idle: fec.filter(m => !usedIds.has(m.id)) };
 }
 const capital = s => s[0].toUpperCase() + s.slice(1);
 export const childrenOf = (a, b) => CHILDREN_OF[pairId(a, b)] || [];

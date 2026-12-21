@@ -515,22 +515,23 @@ test('Lots : les partenaires des fécondes en attente passent en premier', () =>
   assert.ok(lot.ids.includes(3) && lot.ids.includes(4));
 });
 
-test('Accouplements : liste figée, regroupée par cible, raccourcie par un accouplement réussi', () => {
-  let s = newState();
-  const fec = (type, sex, n) => { for (let i = 0; i < n; i++) s.mounts.push({ id: `${type}${sex}${i}`, type, sex, state: 'feconde', level: 90 }); };
-  fec('muldo:Doré', 'M', 4); fec('muldo:Pourpre', 'F', 2); fec('muldo:Indigo', 'F', 2);
-  s.created = { 'muldo:Doré': 1, 'muldo:Pourpre': 1, 'muldo:Indigo': 1, 'muldo:Doré|Pourpre': 1, 'muldo:Doré|Indigo': 1 };
-  const plan = { sp: 'muldo', g0: 3, conf: 0.8, attempts: { 'muldo:Doré|Pourpre': 3, 'muldo:Doré|Indigo': 3 }, prio: { 'muldo:Doré|Pourpre': 4, 'muldo:Doré|Indigo': 4 }, pStd: () => 0.71, V: {} };
-  const r0 = pairings(s, plan);
-  const ts = r0.couples.map(c => c.target);
-  assert.deepEqual(ts, [ts[0], ts[0], ts[2], ts[2]]);                 // regroupé : 2× l'un puis 2× l'autre
-  s.batch = r0.batch;
-  const c = r0.couples[0];
-  s = act(s, 'mate', { aId: c.a.id, bId: c.b.id, babies: [{ type: c.target, sex: 'F', band: 3 }] }, 1e12);
-  const r1 = pairings(s, plan);
-  assert.equal(r1.fresh, false);
-  assert.deepEqual(r1.couples.map(x => x.target), ts.slice(1));        // réussi comme prévu : la liste ne bouge pas
-  const d = r1.couples[0];
-  s = act(s, 'mate', { aId: d.a.id, bId: d.b.id, babies: [{ type: 'muldo:Doré', sex: 'F', band: 3 }] }, 1e12 + 1);
-  assert.equal(s.batch, null);                                         // échec : la liste sera recalculée
+test('Accouplements : parents rares répartis selon les manquants, cohérent après une réussite', () => {
+  const mk = nAmande => {
+    const s = newState();
+    const fec = (type, sex, n) => { for (let i = 0; i < n; i++) s.mounts.push({ id: `${type}${sex}${i}`, type, sex, state: 'feconde', level: 90 }); };
+    fec('muldo:Amande', 'F', nAmande); fec('muldo:Doré', 'M', 6); fec('muldo:Ebène', 'M', 6);
+    s.created = { 'muldo:Amande': 1, 'muldo:Doré': 1, 'muldo:Ebène': 1, 'muldo:Doré|Amande': 1, 'muldo:Ebène|Amande': 1 };
+    return s;
+  };
+  const plan = (da, ea) => ({ sp: 'muldo', g0: 5, conf: 0.8, attempts: { 'muldo:Doré|Amande': 20, 'muldo:Ebène|Amande': 20 },
+    prio: { 'muldo:Doré|Amande': 6, 'muldo:Ebène|Amande': 6 }, pStd: () => 0.71, V: {},
+    missSex: { 'muldo:Doré|Amande': { F: 0, M: 0, any: da }, 'muldo:Ebène|Amande': { F: 0, M: 0, any: ea } } });
+  const count = r => r.couples.reduce((o, c) => ({ ...o, [c.target]: (o[c.target] || 0) + 1 }), {});
+  const r0 = pairings(mk(4), plan(14, 14));
+  assert.deepEqual(count(r0), { 'muldo:Doré|Amande': 2, 'muldo:Ebène|Amande': 2 });
+  const t0 = r0.couples.map(c => c.target);
+  assert.deepEqual(t0, [t0[0], t0[0], t0[2], t0[2]]);                 // regroupé par cible
+  // un Doré et Amande réussi : il en manque 13, il reste 3 Amandes
+  const r1 = pairings(mk(3), plan(13, 14));
+  assert.deepEqual(count(r1), { 'muldo:Doré|Amande': 1, 'muldo:Ebène|Amande': 2 });
 });

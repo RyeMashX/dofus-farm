@@ -227,12 +227,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       const a = s.mounts.find(m => m.id === p.aId), b = s.mounts.find(m => m.id === p.bId);
       if (!a || !b) break;
       a.state = b.state = 'sterile';
-      // liste d'accouplements figée : un accouplement prévu qui donne la cible la raccourcit, sinon on la recalcule
-      if (s.batch?.pairs) {
-        const i = s.batch.pairs.findIndex(([x, y]) => (x === a.id && y === b.id) || (x === b.id && y === a.id));
-        if (i >= 0 && (p.babies || []).some(bb => bb.type === s.batch.pairs[i][2])) s.batch.pairs.splice(i, 1);
-        else if (i >= 0) s.batch = null;
-      }
+      delete s.batch;   // ancienne liste figée, plus utilisée
       for (const bb of p.babies || []) {
         s.mounts.push(newMount(s, { type: bb.type, sex: bb.sex, band: bb.band ?? null, origin: 'naissance' }));
         s.created[bb.type] ||= now;

@@ -161,8 +161,6 @@ function context(now) {
   const empty = encs.filter(e => !e.lot).map(e => e.n);
   const lots = chooseLots(S, plan, empty);
   const pr = pairings(S, plan);
-  // liste figée : gardée tant que les accouplements se passent comme prévu
-  if (pr.fresh && JSON.stringify(S.batch) !== JSON.stringify(pr.batch)) { S.batch = pr.batch; save(S); }
   const allClones = cloneSuggestions(S, plan), clones = allClones.filter(x => x.useful);
   const status = Object.fromEntries(encs.filter(e => e.lot).map(e => [e.n, stepStatus(e, now, S.settings)]));
   return { plan, encs, lots, pr, clones, allClones, status, now };
