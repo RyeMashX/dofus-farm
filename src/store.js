@@ -63,7 +63,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       break;
     }
     case 'addMount': {
-      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: p.origin || 'manuel', loc: p.loc || 0 }));
+      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: p.origin || 'manuel', loc: p.loc || 0, ...(p.parents ? { parents: p.parents } : {}) }));
       if (p.loc && s.enclos[p.loc - 1].lot) s.enclos[p.loc - 1].lot.ids.push(s.nextId - 1);
       // une monture ajoutée à la main ou par un scan ne valide pas la Collection : seules les naissances comptent
       if (p.created === true) s.created[p.type] ||= now;

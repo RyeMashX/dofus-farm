@@ -795,7 +795,8 @@ export function summarize(state, ids) {
     const key = m.type + '/' + m.sex;
     (g[key] ||= { type: m.type, sex: m.sex, gen: TYPES[m.type].gen, n: 0 }).n++;
   }
-  return Object.values(g).sort((a, b) => b.gen - a.gen || a.type.localeCompare(b.type) || a.sex.localeCompare(b.sex));
+  // ordre de l'application : génération, type, sexe (♀ puis ♂)
+  return Object.values(g).sort((a, b) => a.gen - b.gen || gameNameCmp(TYPES[a.type].name, TYPES[b.type].name) || a.sex.localeCompare(b.sex));
 }
 
 // ---- Accouplements ----------------------------------------------------------------------------
