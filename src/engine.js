@@ -793,7 +793,7 @@ export function summarize(state, ids) {
 }
 
 // ---- Accouplements ----------------------------------------------------------------------------
-export function pairings(state, plan) {
+export function pairings(state, plan, now = Date.now()) {
   const s = state.settings, sp = plan.sp;
   const fec = state.mounts.filter(m => m.state === 'feconde' && !m.loc && TYPES[m.type]?.sp === sp)
     .sort((a, b) => (b.level || 1) - (a.level || 1));
@@ -814,11 +814,18 @@ export function pairings(state, plan) {
   const first = cands.filter(c => TYPES[c.k].gen === plan.g0 && !(state.created || {})[c.k])
     .map(c => ({ ...c, want: Math.min(c.want, nOne(c.k)) }))
     .sort((a, b) => TYPES[a.k].name.localeCompare(TYPES[b.k].name) || b.score - a.score);
+  // Tour de rôle stable : la liste est recalculée après chaque accouplement enregistré. Sans mémoire, le premier
+  // de la liste reprendrait chaque fois le parent rare suivant (toutes les Amandes pour les Doré et Amande, aucune
+  // pour les Ebène et Amande). Les accouplements des dernières heures comptent donc comme des tours déjà joués.
+  const recent = {};
+  for (const m of state.matings || []) if (m.target && m.t >= now - 6 * 3600e3) recent[m.target] = (recent[m.target] || 0) + 1;
   const done = {}, out = [];
-  for (const list of [first, cands]) {
+  for (const list0 of [first, cands]) {
   let progress = true;
   while (progress) {
     progress = false;
+    const turn = c => (done[c.k] || 0) + (recent[c.k] || 0);
+    const list = list0.map((c, i) => [c, i]).sort((x, y) => turn(x[0]) - turn(y[0]) || x[1] - y[1]).map(x => x[0]);
     for (const c of list) {
       if ((done[c.k] || 0) >= c.want) continue;
       const [a, b] = c.r;
