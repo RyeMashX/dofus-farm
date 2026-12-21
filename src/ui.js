@@ -255,7 +255,8 @@ function lotCard(l, c) {
 function coupleBlock(cp, i, c, n = 1) {
   const key = 'mate' + cp.a.id + '-' + cp.b.id;
   const open = ui.open === key;
-  const par = m => mtag(m.type, `${sexIcon(m.sex)}${n > 1 ? '' : `<span class="muted small">niv ${m.level}</span>`}`);
+  const par = m => mtag(m.type, `${sexIcon(m.sex)}${n > 1 ? '' : `<span class="muted small">niv ${m.level}</span>`}${isAtypical(m) ? `<span class="aty" title="Lignée atypique : parents ${knownParents(m).map(tname).join(' et ')}">${ATY_ICO}</span>` : ''}`);
+  const oc = cp.outcomes, many = oc && (oc.atypical || oc.list.length > 1);
   const pc = p => `${Math.round(p * 100)} %`;
   const k = v => kamas(Math.round(v));
   // décision : une seule makina par accouplement. Optimakina (réussite) ou Animakina (sexe du bébé), la plus rentable
@@ -277,8 +278,8 @@ function coupleBlock(cp, i, c, n = 1) {
   else lines.push(`${ANIMA_ICO}<b>Animakina</b> : ${esc(need.why)}. Gain ${fmtInt(Math.round(mk.animaSaving))} <span class="muted">(réussite ${pc(cp.p0)} × ½ × ${k(cp.redo)} × (1 + ${cp.markup ?? 0} %))</span>, prix ${fmtInt(Math.round(mk.animaPrice))} : ${mk.animaPrice < mk.animaSaving ? `<span class="ok-t">rentable (+${fmtInt(net(mk.animaSaving, mk.animaPrice))})</span>` : '<span class="no-t">pas rentable</span>'}.`);
   if (optiOk && animaOk && cp.price < cp.saving && mk.animaPrice < mk.animaSaving) lines.push(`Les deux sont rentables mais une seule makina par accouplement : on garde celle qui rapporte le plus, l'${mk.pick === 'anima' ? 'Animakina' : 'Optimakina'}.`);
   return `<div class="cp">
-    <div class="cp-line">${n > 1 ? `<span class="cp-n" title="${n} accouplements identiques à faire">${n}×</span>` : ''}${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
-    ${cp.outcomes && (cp.outcomes.atypical || cp.outcomes.list.length > 1) ? `<div class="cp-oc">${cp.outcomes.atypical ? '<span class="badge acc" title="Un des parents porte un ancêtre de génération plus haute que lui : les bébés possibles changent">lignée atypique</span>' : ''}<span class="muted small">Bébés G${cp.outcomes.gen} possibles :</span> ${outcomeList(cp.outcomes, cp.use)}</div>` : ''}
+    ${oc?.atypical ? `<div class="cp-aty"><span class="badge acc" title="Un des parents porte un ancêtre de génération égale ou plus haute que lui : les bébés possibles changent">${ATY_ICO} lignée atypique</span></div>` : ''}
+    <div class="cp-line">${n > 1 ? `<span class="cp-n" title="${n} accouplements identiques à faire">${n}×</span>` : ''}${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${many ? outcomeList(oc, cp.use) : mtag(cp.target)}</div>
     <div class="cp-reco">${rec}</div>
     <details class="cp-why"><summary>Pourquoi ?</summary>${lines.map(l => `<p>${l}</p>`).join('')}</details>
     <details class="cp-why"><summary>Généalogie</summary><p class="muted small">Les parents de chaque monture, tels que le jeu les affiche dans sa fiche. Inconnus : l'outil suppose une lignée normale.</p>${genealogyEditor(cp.a)}${genealogyEditor(cp.b)}</details>
@@ -286,10 +287,12 @@ function coupleBlock(cp, i, c, n = 1) {
     ${open ? mateForm(cp.a, cp.b, cp.target, cp.use, mk.pick === 'anima' ? need.sex : need?.sex) : ''}</div>`;
 }
 
+// Icône « lignée atypique » : une branche qui remonte
+const ATY_ICO = '<svg class="mki" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 14V7a3 3 0 0 1 3-3h5M9.5 1.5 12 4 9.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="14" r="1.6" fill="currentColor"/></svg>';
 // « Indigo et Amande 35,7 % · Pourpre et Amande 35,7 % »
 const outcomeList = (o, opti) => {
   const f = opti && o.p < 1 ? Math.min(1, o.p + 0.2) / o.p : 1;
-  return o.list.map(x => `${mtag(x.k)}<b class="small">${(x.p * f * 100).toFixed(1).replace('.', ',')} %</b>`).join(' ');
+  return o.list.map(x => `<span class="oc-i">${mtag(x.k)}<b class="small">${(x.p * f * 100).toFixed(1).replace('.', ',')} %</b></span>`).join('');
 };
 // Parents d'une monture : deux listes de types, « inconnus » par défaut
 function genealogyEditor(m) {
