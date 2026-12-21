@@ -515,19 +515,22 @@ test('Lots : les partenaires des fécondes en attente passent en premier', () =>
   assert.ok(lot.ids.includes(3) && lot.ids.includes(4));
 });
 
-test('Accouplements : tour de rôle stable entre deux cibles qui partagent un parent', () => {
-  const mk = () => {
-    const s = newState();
-    const fec = (type, sex, n) => { for (let i = 0; i < n; i++) s.mounts.push({ id: `${type}${sex}${i}`, type, sex, state: 'feconde', level: 90 }); };
-    fec('muldo:Doré', 'M', 2); fec('muldo:Pourpre', 'F', 2); fec('muldo:Indigo', 'F', 2);
-    s.created = { 'muldo:Doré': 1, 'muldo:Pourpre': 1, 'muldo:Indigo': 1, 'muldo:Doré|Pourpre': 1, 'muldo:Doré|Indigo': 1 };
-    return s;
-  };
+test('Accouplements : liste figée, regroupée par cible, raccourcie par un accouplement réussi', () => {
+  let s = newState();
+  const fec = (type, sex, n) => { for (let i = 0; i < n; i++) s.mounts.push({ id: `${type}${sex}${i}`, type, sex, state: 'feconde', level: 90 }); };
+  fec('muldo:Doré', 'M', 4); fec('muldo:Pourpre', 'F', 2); fec('muldo:Indigo', 'F', 2);
+  s.created = { 'muldo:Doré': 1, 'muldo:Pourpre': 1, 'muldo:Indigo': 1, 'muldo:Doré|Pourpre': 1, 'muldo:Doré|Indigo': 1 };
   const plan = { sp: 'muldo', g0: 3, conf: 0.8, attempts: { 'muldo:Doré|Pourpre': 3, 'muldo:Doré|Indigo': 3 }, prio: { 'muldo:Doré|Pourpre': 4, 'muldo:Doré|Indigo': 4 }, pStd: () => 0.71, V: {} };
-  const now = 1e12;
-  const first = pairings(mk(), plan, now).couples[0].target;
-  const s = mk();
-  s.matings = [{ t: now - 60e3, a: 'muldo:Doré', b: 'muldo:Pourpre', target: first, babies: [first] }];
-  const next = pairings(s, plan, now).couples[0].target;
-  assert.notEqual(next, first);
+  const r0 = pairings(s, plan);
+  const ts = r0.couples.map(c => c.target);
+  assert.deepEqual(ts, [ts[0], ts[0], ts[2], ts[2]]);                 // regroupé : 2× l'un puis 2× l'autre
+  s.batch = r0.batch;
+  const c = r0.couples[0];
+  s = act(s, 'mate', { aId: c.a.id, bId: c.b.id, babies: [{ type: c.target, sex: 'F', band: 3 }] }, 1e12);
+  const r1 = pairings(s, plan);
+  assert.equal(r1.fresh, false);
+  assert.deepEqual(r1.couples.map(x => x.target), ts.slice(1));        // réussi comme prévu : la liste ne bouge pas
+  const d = r1.couples[0];
+  s = act(s, 'mate', { aId: d.a.id, bId: d.b.id, babies: [{ type: 'muldo:Doré', sex: 'F', band: 3 }] }, 1e12 + 1);
+  assert.equal(s.batch, null);                                         // échec : la liste sera recalculée
 });

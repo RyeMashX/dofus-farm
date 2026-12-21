@@ -740,3 +740,4 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .cp-why > summary { cursor: pointer; color: var(--muted); font-size: 12px; width: max-content; }
 .cp-why p { margin: 5px 0; line-height: 1.45; } .cp-why .mki { color: var(--accent); margin-right: 4px; }
 .ok-t { color: #6fcf86; font-weight: 700; } .no-t { color: var(--muted); font-weight: 700; }
+.cp-n { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--accent); color: #1b1d22; font-weight: 800; font-size: 13px; }

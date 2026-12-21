@@ -161,6 +161,8 @@ function context(now) {
   const empty = encs.filter(e => !e.lot).map(e => e.n);
   const lots = chooseLots(S, plan, empty);
   const pr = pairings(S, plan);
+  // liste figée : gardée tant que les accouplements se passent comme prévu
+  if (pr.fresh && JSON.stringify(S.batch) !== JSON.stringify(pr.batch)) { S.batch = pr.batch; save(S); }
   const allClones = cloneSuggestions(S, plan), clones = allClones.filter(x => x.useful);
   const status = Object.fromEntries(encs.filter(e => e.lot).map(e => [e.n, stepStatus(e, now, S.settings)]));
   return { plan, encs, lots, pr, clones, allClones, status, now };
@@ -252,10 +254,10 @@ function lotCard(l, c) {
     <span class="muted small">Fécondes au plus tôt : ${fmtTime(c.now + steps.reduce((t, s) => t + s.dur, 0) * 1000, c.now)}</span></div></div>`;
 }
 
-function coupleBlock(cp, i, c) {
+function coupleBlock(cp, i, c, n = 1) {
   const key = 'mate' + cp.a.id + '-' + cp.b.id;
   const open = ui.open === key;
-  const par = m => mtag(m.type, `${sexIcon(m.sex)}<span class="muted small">niv ${m.level}</span>`);
+  const par = m => mtag(m.type, `${sexIcon(m.sex)}${n > 1 ? '' : `<span class="muted small">niv ${m.level}</span>`}`);
   const pc = p => `${Math.round(p * 100)} %`;
   const k = v => kamas(Math.round(v));
   // décision : une seule makina par accouplement. Optimakina (réussite) ou Animakina (sexe du bébé), la plus rentable
@@ -277,7 +279,7 @@ function coupleBlock(cp, i, c) {
   else lines.push(`${ANIMA_ICO}<b>Animakina</b> : ${esc(need.why)}. Gain ${fmtInt(Math.round(mk.animaSaving))} <span class="muted">(réussite ${pc(cp.p0)} × ½ × ${k(cp.redo)} × (1 + ${cp.markup ?? 0} %))</span>, prix ${fmtInt(Math.round(mk.animaPrice))} : ${mk.animaPrice < mk.animaSaving ? `<span class="ok-t">rentable (+${fmtInt(net(mk.animaSaving, mk.animaPrice))})</span>` : '<span class="no-t">pas rentable</span>'}.`);
   if (optiOk && animaOk && cp.price < cp.saving && mk.animaPrice < mk.animaSaving) lines.push(`Les deux sont rentables mais une seule makina par accouplement : on garde celle qui rapporte le plus, l'${mk.pick === 'anima' ? 'Animakina' : 'Optimakina'}.`);
   return `<div class="cp">
-    <div class="cp-line">${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
+    <div class="cp-line">${n > 1 ? `<span class="cp-n" title="${n} accouplements identiques à faire">${n}×</span>` : ''}${par(cp.a)}<span class="muted">×</span>${par(cp.b)}<span class="cpl-to">→</span>${gsq(cp.gen)}${mtag(cp.target)}</div>
     <div class="cp-reco">${rec}</div>
     <details class="cp-why"><summary>Pourquoi ?</summary>${lines.map(l => `<p>${l}</p>`).join('')}</details>
     <div class="row"><button class="ok small" data-act="toggle" data-k="${key}">${open ? 'Fermer' : 'Enregistrer le résultat'}</button></div>
@@ -782,12 +784,22 @@ const missingPrices = () => {
 const pricesMissing = () => missingPrices().length > 0;
 
 // ---- Onglet Accouplement ------------------------------------------------------------------
+// Regroupe les accouplements identiques qui se suivent (même cible, mêmes types et sexes, même makina)
+function groupCouples(couples) {
+  const out = [];
+  const key = cp => [cp.target, cp.a.type, cp.a.sex, cp.b.type, cp.b.sex, cp.makina?.pick || ''].join('/');
+  for (const cp of couples) {
+    const last = out[out.length - 1];
+    if (last && key(last[0]) === key(cp)) last[1]++; else out.push([cp, 1]);
+  }
+  return out;
+}
 function viewFecondation(c) {
   const { couples, idle } = c.pr;
   const list = couples.length
     ? `<div class="card"><div class="title"><h2 title="Classés par priorité : d'abord les types qui manquent pour compléter la génération en cours, puis ce qui fait avancer la génération la plus haute">Accouplements à faire</h2><span class="badge ok">${couples.length}</span></div>
       ${pricesMissing() ? `<p class="note" style="color:var(--accent)">Prix à renseigner dans ⚙ pour juger l'Optimakina : ${esc(missingPrices().join(', '))}.</p>` : ''}
-      ${couples.map((cp, i) => coupleBlock(cp, i, c)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
+      ${groupCouples(couples).map(([cp, n], i) => coupleBlock(cp, i, c, n)).join('<hr style="border:0;border-top:1px solid var(--line)">')}</div>`
     : `<div class="card"><h2>Aucun accouplement prêt</h2><p class="note">Il faut deux montures fécondes de sexe opposé formant un couple utile.</p></div>`;
   const idleHtml = idle.length ? `<div class="card"><h2>Fécondes en attente</h2><p class="note">Fécondes sans partenaire utile pour l'instant.</p>${groupTiles(idle.map(m => m.id))}
     <div class="row"><button class="small secondary" data-act="toggle" data-k="free">Accouplement libre</button></div>${ui.open === 'free' ? freeMateForm() : ''}</div>` : '';

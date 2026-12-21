@@ -793,10 +793,33 @@ export function summarize(state, ids) {
 }
 
 // ---- Accouplements ----------------------------------------------------------------------------
-export function pairings(state, plan, now = Date.now()) {
-  const s = state.settings, sp = plan.sp;
+// Un accouplement conseillé : réussite, makina, coût
+function makeCouple(state, plan, k, pa, pb) {
+  const s = state.settings, sp = plan.sp, gen = TYPES[k].gen;
+  const fert = lotCost(s).perMount;
+  const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen) });
+  const mk = makinaChoice({ ...oc, price: optiPrice(s, sp, gen) }, sexNeed(state, plan, k), animaPrice(s, sp, gen), markupFor(s, gen));
+  // une seule makina : si l'Animakina rapporte plus, l'Optimakina n'est plus conseillée
+  return { target: k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` };
+}
+
+// Accouplements à faire avec les fécondes du moment. La liste est figée (state.batch) : un accouplement réussi
+// comme prévu la raccourcit simplement. Elle n'est recalculée que si un accouplement n'a pas donné la cible,
+// si de nouvelles fécondes sont arrivées, ou si un parent prévu n'est plus disponible.
+export function pairings(state, plan) {
+  const sp = plan.sp;
   const fec = state.mounts.filter(m => m.state === 'feconde' && !m.loc && TYPES[m.type]?.sp === sp)
     .sort((a, b) => (b.level || 1) - (a.level || 1));
+  const b0 = state.batch;
+  if (b0 && Array.isArray(b0.pairs) && Array.isArray(b0.fec)) {
+    const known = new Set(b0.fec), byId = new Map(fec.map(m => [m.id, m]));
+    const ok = fec.every(m => known.has(m.id)) && b0.pairs.every(([a, b, k]) => byId.has(a) && byId.has(b) && TYPES[k]);
+    if (ok) {
+      const couples = b0.pairs.map(([a, b, k]) => makeCouple(state, plan, k, byId.get(a), byId.get(b)));
+      const used = new Set(b0.pairs.flat());
+      return { couples, idle: fec.filter(m => !used.has(m.id)), batch: b0, fresh: false };
+    }
+  }
   const byKS = {};
   for (const m of fec) (byKS[m.type + '/' + m.sex] ||= []).push(m);
   const take = (k, sex) => byKS[k + '/' + sex]?.[0];
@@ -814,42 +837,34 @@ export function pairings(state, plan, now = Date.now()) {
   const first = cands.filter(c => TYPES[c.k].gen === plan.g0 && !(state.created || {})[c.k])
     .map(c => ({ ...c, want: Math.min(c.want, nOne(c.k)) }))
     .sort((a, b) => TYPES[a.k].name.localeCompare(TYPES[b.k].name) || b.score - a.score);
-  // Tour de rôle stable : la liste est recalculée après chaque accouplement enregistré. Sans mémoire, le premier
-  // de la liste reprendrait chaque fois le parent rare suivant (toutes les Amandes pour les Doré et Amande, aucune
-  // pour les Ebène et Amande). Les accouplements des dernières heures comptent donc comme des tours déjà joués.
-  const recent = {};
-  for (const m of state.matings || []) if (m.target && m.t >= now - 6 * 3600e3) recent[m.target] = (recent[m.target] || 0) + 1;
-  const done = {}, out = [];
-  for (const list0 of [first, cands]) {
-  let progress = true;
-  while (progress) {
-    progress = false;
-    const turn = c => (done[c.k] || 0) + (recent[c.k] || 0);
-    const list = list0.map((c, i) => [c, i]).sort((x, y) => turn(x[0]) - turn(y[0]) || x[1] - y[1]).map(x => x[0]);
-    for (const c of list) {
-      if ((done[c.k] || 0) >= c.want) continue;
-      const [a, b] = c.r;
-      let pa = null, pb = null;
-      for (const [sa, sb] of [['M', 'F'], ['F', 'M']]) {
-        const x = take(a, sa), y = take(b, sb);
-        if (x && y) { pa = x; pb = y; break; }
+  // Répartition des fécondes : un accouplement par cible et par tour, pour partager un parent rare entre les
+  // cibles qui en ont besoin ; puis la liste est regroupée par cible, dans l'ordre de priorité
+  const done = {}, picks = [];
+  for (const [phase, list] of [[0, first], [1, cands]]) {
+    let progress = true;
+    while (progress) {
+      progress = false;
+      for (const c of list) {
+        if ((done[c.k] || 0) >= c.want) continue;
+        const [a, b] = c.r;
+        let pa = null, pb = null;
+        for (const [sa, sb] of [['M', 'F'], ['F', 'M']]) {
+          const x = take(a, sa), y = take(b, sb);
+          if (x && y) { pa = x; pb = y; break; }
+        }
+        if (!pa) continue;
+        byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
+        done[c.k] = (done[c.k] || 0) + 1;
+        picks.push({ phase, rank: list.findIndex(x => x.k === c.k) * 1000 + list.indexOf(c), k: c.k, a: pa, b: pb });
+        progress = true;
       }
-      if (!pa) continue;
-      byKS[pa.type + '/' + pa.sex].shift(); byKS[pb.type + '/' + pb.sex].shift();
-      done[c.k] = (done[c.k] || 0) + 1;
-      const gen = TYPES[c.k].gen;
-      const fert = lotCost(s).perMount;
-      const oc = optiChoice({ gen, L1: pa.level, L2: pb.level, parentsValue: parentUse(s, plan.V, pa.type, fert) + parentUse(s, plan.V, pb.type, fert), price: optiPrice(s, sp, gen), fert, markup: markupFor(s, gen) });
-      const mk = makinaChoice({ ...oc, price: optiPrice(s, sp, gen) }, sexNeed(state, plan, c.k), animaPrice(s, sp, gen), markupFor(s, gen));
-      // une seule makina : si l'Animakina rapporte plus, l'Optimakina n'est plus conseillée
-      out.push({ target: c.k, gen, a: pa, b: pb, ...oc, use: mk.pick === 'opti', makina: mk, markup: markupFor(s, gen), price: optiPrice(s, sp, gen), optiName: `Optimakina ${capital(sp)} de Génération ${gen}` });
-      progress = true;
     }
   }
-  }
-  const usedIds = new Set(out.flatMap(c => [c.a.id, c.b.id]));
-  const idle = fec.filter(m => !usedIds.has(m.id));
-  return { couples: out, idle };
+  picks.sort((x, y) => x.phase - y.phase || x.rank - y.rank);
+  const couples = picks.map(p => makeCouple(state, plan, p.k, p.a, p.b));
+  const batch = { fec: fec.map(m => m.id), pairs: picks.map(p => [p.a.id, p.b.id, p.k]) };
+  const usedIds = new Set(couples.flatMap(c => [c.a.id, c.b.id]));
+  return { couples, idle: fec.filter(m => !usedIds.has(m.id)), batch, fresh: true };
 }
 const capital = s => s[0].toUpperCase() + s.slice(1);
 export const childrenOf = (a, b) => CHILDREN_OF[pairId(a, b)] || [];
