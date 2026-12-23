@@ -654,27 +654,40 @@ export function buildPlan(state) {
   };
   for (const k of targets) want(k, null, TYPES[k].gen);
   const gens = [...new Set(types.map(t => t.gen))].sort((a, b) => b - a);
+  // Compléter d'abord la génération en cours : ses types encore jamais obtenus réservent leurs parents avant
+  // la chaîne des générations suivantes (sinon les Amandes et les Roux partent tous vers la G5 et la G6, et les
+  // G4 manquantes restent sans parents)
+  const g0Done = new Set();
+  const process = (k, g) => {
+    const d = demand[k];
+    // une cible qui sert aussi de parent : sa naissance est déjà comprise dans celles des parents
+    if (targets.includes(k) && d.M + d.F > 0 && d.any > 0) d.any--;
+    // déjà traitée en premier (génération en cours) : une naissance est déjà prévue
+    if (g0Done.has(k) && d.M + d.F > 0) { if (d.M >= d.F) d.M--; else d.F--; }
+    // le stock d'abord (sexe demandé, puis n'importe lequel)
+    for (const sx of ['M', 'F']) while (d[sx] > 0 && has(k, sx)) { takeM(k, sx); d[sx]--; }
+    while (d.any > 0 && (has(k, 'M') || has(k, 'F'))) { takeM(k, has(k, 'M') >= has(k, 'F') ? 'M' : 'F'); d.any--; }
+    const b = d.M + d.F + d.any;
+    if (b <= 0) return;
+    const sb = sexBirths[k] ||= { M: 0, F: 0, any: 0 };
+    sb.M += d.M; sb.F += d.F; sb.any += d.any;
+    if (g === 1) { add(capture, k, b); captureSex[k] = { M: d.M + Math.ceil(d.any / 2), F: d.F + Math.floor(d.any / 2) }; return; }
+    const n = couplesFor(b, pStd(k));
+    add(jobs, k, b); add(attempts, k, n);
+    requireCouples(k, n, prio[k] || g);
+  };
+  for (const k of targets.filter(k => TYPES[k].gen === g0 && TYPES[k].gen >= 2)) {
+    process(k, TYPES[k].gen);
+    demand[k] = { M: 0, F: 0, any: 0 };
+    g0Done.add(k);
+  }
   for (const g of gens) {
     if (g === 1) for (const d of deferred) {
       if (has(d.t, d.x)) { const m = takeM(d.t, d.x, true); d.c[d.first ? 'a' : 'b'] = m.id; d.c.st = worst(stOf(m), 'naitre'); }
       else { prio[d.t] = Math.max(prio[d.t] || 0, d.root); (demand[d.t] ||= { M: 0, F: 0, any: 0 })[d.x]++; }
     }
     const ks = Object.keys(demand).filter(k => TYPES[k].gen === g).sort((a, b) => (prio[b] || 0) - (prio[a] || 0));
-    for (const k of ks) {
-      const d = demand[k];
-      // une cible qui sert aussi de parent : sa naissance est déjà comprise dans celles des parents
-      if (targets.includes(k) && d.M + d.F > 0 && d.any > 0) d.any--;
-      // le stock d'abord (sexe demandé, puis n'importe lequel)
-      for (const sx of ['M', 'F']) while (d[sx] > 0 && has(k, sx)) { takeM(k, sx); d[sx]--; }
-      while (d.any > 0 && (has(k, 'M') || has(k, 'F'))) { takeM(k, has(k, 'M') >= has(k, 'F') ? 'M' : 'F'); d.any--; }
-      const b = d.M + d.F + d.any;
-      if (b <= 0) continue;
-      sexBirths[k] = { M: d.M, F: d.F, any: d.any };
-      if (g === 1) { add(capture, k, b); captureSex[k] = { M: d.M + Math.ceil(d.any / 2), F: d.F + Math.floor(d.any / 2) }; continue; }
-      const n = couplesFor(b, pStd(k));
-      add(jobs, k, b); add(attempts, k, n);
-      requireCouples(k, n, prio[k] || g);
-    }
+    for (const k of ks) process(k, g);
   }
   // Gen 2 et plus « à garder sous la main » : parents dans n'importe quelle recette d'une cible ou d'un type
   // que le plan fait naître, même si la recette retenue en prend une autre
@@ -719,10 +732,12 @@ export function chooseLots(state, plan, enclosNs) {
   const byId = new Map(state.mounts.map(m => [m.id, m]));
   const ready = m => m && m.state === 'feconde' && !m.loc;
   const partners = new Set();
-  for (const list of Object.values(plan.couples || {})) for (const x of list) {
+  for (const [k, list] of Object.entries(plan.couples || {})) for (const x of list) {
     const a = byId.get(x.a), b = byId.get(x.b);
     if (ready(a) && b && b.state === 'fertile' && !b.loc) partners.add(b.id);
     if (ready(b) && a && a.state === 'fertile' && !a.loc) partners.add(a.id);
+    // parents prévus pour un type qui manque encore à la génération en cours : à rendre fécondes en premier aussi
+    if (TYPES[k].gen === plan.g0 && !(state.created || {})[k]) for (const m of [a, b]) if (m && m.state === 'fertile' && !m.loc) partners.add(m.id);
   }
   const out = [];
   for (const n of enclosNs) {

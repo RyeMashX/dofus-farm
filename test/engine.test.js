@@ -389,13 +389,18 @@ test('lots : une gen 2 qui sert une autre recette de la cible passe avant les ge
   add('Indigo|Pourpre', 4, 0, 1); add('Ebène|Orchidée', 2, 1, 0); add('Ebène|Pourpre', 4, 0, 1);
   add('Indigo|Orchidée', 3, 1, 0);                       // dans la 2e recette de l'Amande (avec Ebène et Pourpre ♂)
   s.nextId = id;
+  // toutes les G2 déjà obtenues : la génération en cours est la G3 (l'Amande)
+  for (const [k, t] of Object.entries((await import('../src/data.js')).TYPES)) if (t.sp === 'muldo' && t.gen === 2) s.created[k] = 1;
   const plan = buildPlan(s);
   // toutes les recettes sont permises : le couple Ebène et Pourpre ♂ × Indigo et Orchidée ♀ est retenu
   assert.equal(plan.fromEtable['muldo:Indigo|Orchidée'], 1);
   assert.ok(plan.recipesUsed['muldo:Amande']['muldo:Ebène|Pourpre+muldo:Indigo|Orchidée'] >= 1);
+  // les G2 prévues pour l'Amande (génération en cours) passent avant les G1 : le premier lot n'en prend que d'elles
   const [lot] = chooseLots(s, plan, [1]);
-  assert.equal(lot.band, 3);
-  assert.equal(s.mounts.find(m => m.id === lot.ids[0]).type, 'muldo:Indigo|Orchidée');
+  const parents = new Set(plan.couples['muldo:Amande'].flatMap(x => [x.a, x.b]).filter(Boolean));
+  assert.ok(lot.ids.length && lot.ids.every(i => parents.has(i)));
+  const lots = chooseLots(s, plan, [1, 2, 3]);
+  assert.ok(lots.some(l => l.ids.some(i => s.mounts.find(m => m.id === i).type === 'muldo:Indigo|Orchidée')));
 });
 
 test('Animakina : sexe utile et choix d\'une seule makina', async () => {
@@ -571,4 +576,20 @@ test('Clonage : le clone garde la généalogie de la monture choisie', () => {
   const c = s.mounts.find(m => m.origin === 'clone');
   assert.deepEqual(c.parents, ['muldo:Doré|Roux', 'muldo:Ebène']);
   assert.ok(isAtypical(c));
+});
+
+test('Génération en cours : ses types manquants réservent leurs parents avant la chaîne suivante', async () => {
+  const { newState } = await import('../src/store.js');
+  const s = newState(); let id = 1;
+  const add = (type, sex, state, n = 1) => { for (let i = 0; i < n; i++) s.mounts.push({ id: id++, type, sex, state, band: 3, loc: 0, level: state === 'feconde' ? 80 : 1 }); };
+  for (const [k] of Object.entries((await import('../src/data.js')).TYPES).filter(([k, t]) => t.sp === 'muldo' && t.gen <= 4)) s.created[k] = 1;
+  delete s.created['muldo:Orchidée|Amande'];                // la seule G4 qui manque
+  add('muldo:Amande', 'F', 'feconde'); add('muldo:Orchidée', 'M', 'fertile', 2);
+  add('muldo:Doré', 'M', 'feconde', 3); add('muldo:Ebène', 'M', 'feconde', 3);
+  s.nextId = id;
+  const plan = buildPlan(s);
+  const c = plan.couples['muldo:Orchidée|Amande'];
+  assert.ok(c.some(x => x.a === 1 || x.b === 1));            // l'Amande féconde lui est réservée, pas à la chaîne G5/G6
+  const [lot] = chooseLots(s, plan, [1]);
+  assert.ok(lot.ids.some(i => s.mounts.find(m => m.id === i).type === 'muldo:Orchidée'));
 });
