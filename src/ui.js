@@ -125,10 +125,15 @@ const mtile = (k, right = '', cls = '', attrs = '', sub = '', opti = false) => `
 // ordre alphabétique du filtre de l'étable en jeu (accents après le z)
 const byName = (a, b) => gameNameCmp(tname(a), tname(b));
 const mtag = (k, extra = '') => `<span class="mtag">${ico(k)}<span class="lib">${tname(k)}</span>${extra}</span>`;
+// les atypiques ont leur propre tuile, avec leur nom en jeu : c'est par ce nom qu'on les retrouve dans l'étable
 const groupTiles = ids => {
-  const by = {};
-  for (const g of summarize(S, ids)) (by[g.type] ||= { type: g.type, gen: g.gen, F: 0, M: 0 })[g.sex] += g.n;
-  return `<div class="tiles">${Object.values(by).map(t => mtile(t.type, sexN(t.F, 'F') + sexN(t.M, 'M'))).join('')}</div>`;
+  const set = new Set(ids), by = {};
+  const ms = S.mounts.filter(m => set.has(m.id));
+  for (const g of summarize(S, ms.filter(m => !isAtypical(m)).map(m => m.id))) (by[g.type] ||= { type: g.type, gen: g.gen, F: 0, M: 0 })[g.sex] += g.n;
+  const tiles = Object.values(by).map(t => ({ gen: t.gen, aty: 0, type: t.type, html: mtile(t.type, sexN(t.F, 'F') + sexN(t.M, 'M')) }));
+  for (const m of ms.filter(isAtypical)) tiles.push({ gen: TYPES[m.type].gen, aty: 1, type: m.type, html: mtile(m.type, `${atyChip(m)}${sexN(1, m.sex)}`, 'tile-aty') });
+  tiles.sort((a, b) => a.gen - b.gen || a.aty - b.aty || byName(a.type, b.type));
+  return `<div class="tiles">${tiles.map(t => t.html).join('')}</div>`;
 };
 const bandOptions = sel => `<option value="">sérénité ?</option>` + BANDS.map(b => `<option value="${b.id}" ${sel === b.id ? 'selected' : ''}>${esc(bandLabel(b.id))}</option>`).join('');
 const typeOptions = (sp, maxGen, sel) => TYPES_BY_SP[sp].filter(t => t.gen <= (maxGen ?? 10))
