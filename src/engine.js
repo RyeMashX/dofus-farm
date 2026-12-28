@@ -739,6 +739,15 @@ export function chooseLots(state, plan, enclosNs) {
     // parents prévus pour un type qui manque encore à la génération en cours : à rendre fécondes en premier aussi
     if (TYPES[k].gen === plan.g0 && !(state.created || {})[k]) for (const m of [a, b]) if (m && m.state === 'fertile' && !m.loc) partners.add(m.id);
   }
+  // atypiques : elles-mêmes, et leur meilleur partenaire s'il n'y en a pas déjà un de fécond (priorité la plus haute)
+  const atyIds = new Set();
+  const free = state.mounts.filter(m => !m.loc && m.state !== 'sterile' && TYPES[m.type]?.sp === plan.sp);
+  for (const m of free.filter(isAtypical)) {
+    const best = atyBest(state, plan, { ...m, level: m.level || 1 }, free.map(o => ({ ...o, level: Math.max(o.level || 1, 60) })));
+    if (!best) continue;
+    if (m.state === 'fertile') { partners.add(m.id); atyIds.add(m.id); }
+    if (best.o.state === 'fertile') { partners.add(best.o.id); atyIds.add(best.o.id); }
+  }
   const out = [];
   for (const n of enclosNs) {
     let best = null;
@@ -760,8 +769,8 @@ export function chooseLots(state, plan, enclosNs) {
       const pick = [], sx = {};
       let score = 0;
       const nl = {};
-      for (const m of cand.filter(m => partners.has(m.id)).slice(0, 10)) {
-        pick.push(m); score += 20; nl[m.type] = (nl[m.type] || 0) + 1;
+      for (const m of cand.filter(m => partners.has(m.id)).sort((x, y) => atyIds.has(y.id) - atyIds.has(x.id)).slice(0, 10)) {
+        pick.push(m); score += atyIds.has(m.id) ? 40 : 20; nl[m.type] = (nl[m.type] || 0) + 1;
         (sx[m.type] ||= { ...(sexAhead[m.type] || { M: 0, F: 0 }) })[m.sex]++;
       }
       for (const [k, need0, w] of tiers) {
@@ -839,6 +848,30 @@ export function outcomes(a, b, opti = false) {
   const list = Object.entries(w).map(([k, n]) => ({ k, p: p * n / tot })).sort((x, y) => y.p - x.p);
   return { gen: list.length ? TYPES[list[0].k].gen : GX + 1, p, list, unsure, atypical: isAtypical(a) || isAtypical(b) };
 }
+// Gain attendu d'un accouplement : chance de chaque bébé × sa valeur (bonus si le type n'a jamais été obtenu),
+// moins la valeur du partenaire consommé. Pour une atypique, le meilleur partenaire parmi `cands` (sexe opposé).
+export function atyGain(state, plan, m, o) {
+  const s = state.settings, fert = lotCost(s).perMount, V = plan.V || {};
+  const oc = outcomes(m, o);
+  let g = 0, top = null;
+  for (const x of oc.list) {
+    const val = x.p * (V[x.k] || 0) * ((state.created || {})[x.k] ? 1 : 1.5);
+    g += val;
+    if (!top || val > top.val) top = { k: x.k, val };
+  }
+  return { gain: g - parentUse(s, V, o.type, fert), oc, k: top?.k };
+}
+export function atyBest(state, plan, m, cands) {
+  let best = null;
+  for (const o of cands) {
+    if (o === m || o.sex === m.sex || TYPES[o.type]?.sp !== TYPES[m.type]?.sp) continue;
+    const { gain, oc, k } = atyGain(state, plan, m, o);
+    if (!oc.list.length || oc.unsure) continue;
+    if (!best || gain > best.gain) best = { gain, o, k };
+  }
+  return best && best.gain > 0 ? best : null;
+}
+
 // Part de la cible dans les bébés de la génération visée (1 pour un accouplement normal)
 export const shareOf = (a, b, k) => { const o = outcomes(a, b); const x = o.list.find(y => y.k === k); return x && o.p ? x.p / o.p : 0; };
 
@@ -861,9 +894,19 @@ export function pairings(state, plan) {
   const sp = plan.sp;
   const fec = state.mounts.filter(m => m.state === 'feconde' && !m.loc && TYPES[m.type]?.sp === sp)
     .sort((a, b) => (b.level || 1) - (a.level || 1));
-  // montures atypiques à part : leurs bébés partent vers d'autres types (voir plus bas)
+  // Atypiques d'abord : hors de la stratégie globale, leurs accouplements passent avant la répartition normale
+  // (le plan est recalculé après, il tient compte de leurs bébés). Partenaire : le meilleur gain attendu.
+  const picks = [], usedAty = new Set();
+  for (const m of fec.filter(isAtypical).sort((x, y) => (atyBest(state, plan, y, fec)?.gain ?? 0) - (atyBest(state, plan, x, fec)?.gain ?? 0))) {
+    if (usedAty.has(m.id)) continue;
+    const best = atyBest(state, plan, m, fec.filter(o => !usedAty.has(o.id)));
+    if (!best) continue;
+    usedAty.add(m.id); usedAty.add(best.o.id);
+    const [pa, pb] = m.sex === 'M' ? [m, best.o] : [best.o, m];
+    picks.push({ phase: -1, rank: -best.gain, k: best.k, a: pa, b: pb, gain: best.gain });
+  }
   const byKS = {};
-  for (const m of fec) if (!isAtypical(m)) (byKS[m.type + '/' + m.sex] ||= []).push(m);
+  for (const m of fec) if (!isAtypical(m) && !usedAty.has(m.id)) (byKS[m.type + '/' + m.sex] ||= []).push(m);
   const take = (k, sex) => byKS[k + '/' + sex]?.[0];
   const cands = [];
   for (const [k, att] of Object.entries(plan.attempts)) {
@@ -882,7 +925,7 @@ export function pairings(state, plan) {
   // Répartition des fécondes : à chaque pas, l'accouplement possible dont la cible manque le plus (manquantes de
   // la stratégie moins ce qui est déjà attribué) ; à égalité, la plus prioritaire. Puis regroupement par cible.
   const missing = k => { const o = plan.missSex?.[k]; return o ? o.F + o.M + o.any : null; };
-  const done = {}, picks = [];
+  const done = {};
   for (const [phase, list] of [[0, first], [1, cands]]) {
     for (;;) {
       let best = null;
@@ -905,29 +948,8 @@ export function pairings(state, plan) {
       picks.push({ phase, rank: list.findIndex(x => x.k === c.k) * 1000 + list.indexOf(c), k: c.k, a: pa, b: pb });
     }
   }
-  // Montures à lignée atypique : avec les fécondes restantes, le partenaire qui donne le plus de chances d'un type
-  // dont la stratégie manque (le plus manquant d'abord)
-  const missing0 = k => { const o = plan.missSex?.[k]; return o ? o.F + o.M + o.any : 0; };
-  const usedNow = new Set(picks.flatMap(p => [p.a.id, p.b.id]));
-  for (const m of fec.filter(m => isAtypical(m))) {
-    if (usedNow.has(m.id)) continue;
-    let best = null;
-    for (const o of fec) {
-      if (o === m || o.sex === m.sex || usedNow.has(o.id)) continue;
-      for (const x of outcomes(m, o).list) {
-        const need = missing0(x.k);
-        if (need <= 0) continue;
-        const score = x.p * (1 + need / 20);
-        if (!best || score > best.score) best = { score, o, k: x.k };
-      }
-    }
-    if (!best) continue;
-    usedNow.add(m.id); usedNow.add(best.o.id);
-    const [pa, pb] = m.sex === 'M' ? [m, best.o] : [best.o, m];
-    picks.push({ phase: 2, rank: 0, k: best.k, a: pa, b: pb });
-  }
   picks.sort((x, y) => x.phase - y.phase || x.rank - y.rank);
-  const couples = picks.map(p => makeCouple(state, plan, p.k, p.a, p.b));
+  const couples = picks.map(p => ({ ...makeCouple(state, plan, p.k, p.a, p.b), ...(p.gain != null ? { atyGain: p.gain } : {}) }));
   const usedIds = new Set(couples.flatMap(c => [c.a.id, c.b.id]));
   return { couples, idle: fec.filter(m => !usedIds.has(m.id)) };
 }

@@ -561,7 +561,8 @@ test('Généalogie : une monture atypique n’est pas proposée pour sa recette 
   s.mounts.push({ id: 1, type: 'muldo:Indigo|Pourpre', sex: 'M', state: 'feconde', level: 71 });
   s.mounts.push({ id: 2, type: 'muldo:Ebène|Orchidée', sex: 'F', state: 'feconde', level: 71, parents: ['muldo:Amande', 'muldo:Ebène'] });
   s.created = { 'muldo:Indigo|Pourpre': 1, 'muldo:Ebène|Orchidée': 1 };
-  const plan = { sp: 'muldo', g0: 3, conf: 0.8, attempts: { 'muldo:Amande': 4 }, prio: { 'muldo:Amande': 3 }, pStd: () => 0.5, V: {},
+  const plan = { sp: 'muldo', g0: 3, conf: 0.8, attempts: { 'muldo:Amande': 4 }, prio: { 'muldo:Amande': 3 }, pStd: () => 0.5,
+    V: { 'muldo:Pourpre|Amande': 120000, 'muldo:Indigo|Amande': 100000, 'muldo:Indigo|Pourpre': 10000, 'muldo:Amande': 40000 },
     missSex: { 'muldo:Amande': { F: 2, M: 2, any: 0 }, 'muldo:Pourpre|Amande': { F: 0, M: 0, any: 1 } } };
   const { couples } = pairings(s, plan);
   assert.equal(couples.length, 1);
@@ -608,4 +609,18 @@ test('Atypiques : un code à la naissance, gardé par le clone, retiré quand la
   assert.deepEqual(s.lastAty, [b.id]);
   s = act(s, 'editMount', { id: b.id, patch: { parents: undefined } }, 1e12 + 1);
   assert.equal(s.mounts.find(m => m.id === b.id).code, undefined);
+});
+
+test('Atypiques : accouplées en premier, avec le partenaire au meilleur gain (une G6 depuis une G1)', () => {
+  const s = newState();
+  // Doré née d'un Turquoise × Doré : avec une Indigo, elle peut donner une Turquoise et Indigo (G6)
+  s.mounts.push({ id: 1, type: 'muldo:Doré', sex: 'F', state: 'feconde', level: 80, parents: ['muldo:Turquoise', 'muldo:Doré'] });
+  s.mounts.push({ id: 2, type: 'muldo:Indigo', sex: 'M', state: 'feconde', level: 80 });
+  s.mounts.push({ id: 3, type: 'muldo:Pourpre', sex: 'M', state: 'feconde', level: 80 });
+  s.created = { 'muldo:Doré': 1, 'muldo:Indigo': 1, 'muldo:Pourpre': 1 };
+  const plan = { sp: 'muldo', g0: 2, conf: 0.8, attempts: { 'muldo:Doré|Indigo': 2 }, prio: { 'muldo:Doré|Indigo': 2 }, pStd: () => 0.7,
+    V: { 'muldo:Indigo|Turquoise': 900000, 'muldo:Pourpre|Turquoise': 600000, 'muldo:Indigo': 5000, 'muldo:Pourpre': 5000, 'muldo:Doré|Indigo': 20000 } };
+  const { couples } = pairings(s, plan);
+  assert.equal(couples[0].target, 'muldo:Indigo|Turquoise');           // la plus précieuse, en tête de liste
+  assert.ok(couples[0].atyGain > 0);
 });
