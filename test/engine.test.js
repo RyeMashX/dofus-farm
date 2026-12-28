@@ -593,3 +593,16 @@ test('Génération en cours : ses types manquants réservent leurs parents avant
   const [lot] = chooseLots(s, plan, [1]);
   assert.ok(lot.ids.some(i => s.mounts.find(m => m.id === i).type === 'muldo:Orchidée'));
 });
+
+test('Atypiques : un code à la naissance, gardé par le clone, retiré quand la monture redevient ordinaire', () => {
+  let s = newState();
+  s.mounts.push({ id: 1, type: 'muldo:Amande', sex: 'F', state: 'feconde', level: 80 });
+  s.mounts.push({ id: 2, type: 'muldo:Ebène', sex: 'M', state: 'feconde', level: 80 });
+  s.nextId = 3;
+  s = act(s, 'mate', { aId: 1, bId: 2, target: 'muldo:Ebène|Amande', babies: [{ type: 'muldo:Ebène', sex: 'F', band: 2 }] }, 1e12);
+  const b = s.mounts.find(m => m.origin === 'naissance');
+  assert.equal(b.code, 'A1');                                          // Ebène née d'une Amande : atypique
+  assert.deepEqual(s.lastAty, [b.id]);
+  s = act(s, 'editMount', { id: b.id, patch: { parents: undefined } }, 1e12 + 1);
+  assert.equal(s.mounts.find(m => m.id === b.id).code, undefined);
+});

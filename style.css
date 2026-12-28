@@ -753,7 +753,7 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .aty-r { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .aty-r:first-of-type { border-top: 0; } .aty-p { display: inline-flex; align-items: center; gap: 5px; } .aty-r > button { margin-left: auto; }
 .aty-scroll { overflow-x: auto; }
-.aty-t { display: grid; grid-template-columns: 24px 30px minmax(140px, 1.2fr) 56px 58px 44px minmax(140px, 1.6fr) 52px; align-items: center; gap: 5px; padding: 6px 0; border-top: 1px solid var(--line); min-width: 560px; }
+/* nom */ .aty-t { display: grid; grid-template-columns: 70px 30px minmax(140px, 1.2fr) 56px 58px 44px minmax(140px, 1.6fr) 52px; align-items: center; gap: 5px; padding: 6px 0; border-top: 1px solid var(--line); min-width: 560px; }
 .aty-h > span:nth-child(n+5) { white-space: nowrap; }
 .aty-h { border-top: 0; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding-bottom: 2px; }
 .aty-p { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; } .aty-a { display: inline-flex; gap: 4px; justify-content: flex-end; }
@@ -765,3 +765,6 @@ ol.steps li span { font-size: 11.5px; color: var(--muted); }
 .gen-p { overflow-x: auto; }
 .gen-m { display: inline-flex; align-items: center; gap: 6px; }
 .cl-m { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.aty-n { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 99px; background: #0f3a30; color: #5DCAA5; border: 1px solid #1D9E75; font-size: 12px; font-weight: 800; letter-spacing: .02em; flex: none; white-space: nowrap; }
+.aty-in { width: 64px; font-size: 12px; font-weight: 800; padding: 3px 6px; border-radius: 99px; background: #0f3a30; color: #5DCAA5; border: 1px solid #1D9E75; text-align: center; }
+.toast-aty { display: inline-flex; align-items: center; gap: 5px; padding-left: 8px; margin-left: 4px; border-left: 1px solid var(--line); white-space: nowrap; }

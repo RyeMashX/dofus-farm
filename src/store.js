@@ -63,7 +63,7 @@ export function act(state, type, p = {}, now = Date.now()) {
       break;
     }
     case 'addMount': {
-      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: p.origin || 'manuel', loc: p.loc || 0, ...(p.parents ? { parents: p.parents } : {}) }));
+      s.mounts.push(newMount(s, { type: p.type, sex: p.sex, band: p.band ?? null, state: p.state || 'fertile', level: p.level || 1, xp: xpForLevel(p.level || 1), origin: p.origin || 'manuel', loc: p.loc || 0, ...(p.parents ? { parents: p.parents } : {}), ...(p.code ? { code: p.code } : {}) }));
       if (p.loc && s.enclos[p.loc - 1].lot) s.enclos[p.loc - 1].lot.ids.push(s.nextId - 1);
       // une monture ajoutée à la main ou par un scan ne valide pas la Collection : seules les naissances comptent
       if (p.created === true) s.created[p.type] ||= now;
@@ -278,6 +278,8 @@ export function act(state, type, p = {}, now = Date.now()) {
     case 'setCreated': if (p.value) s.created[p.type] ||= now; else delete s.created[p.type]; break;
     default: throw new Error('Action inconnue : ' + type);
   }
+  // une naissance, un clonage ou une généalogie déclarée peuvent créer une atypique : elle reçoit son code
+  s.lastAty = syncAtyCodes(s).map(m => m.id);
   return s;
 }
 
@@ -288,6 +290,26 @@ export function load() {
     return migrate(JSON.parse(raw));
   } catch { return newState(); }
 }
+// Atypiques : un parent de génération égale ou plus haute. Chacune reçoit un code court (A1, A2…) à reporter en
+// jeu comme nom de la monture, pour la retrouver sans hésiter.
+const atyp = m => Array.isArray(m?.parents) && m.parents.some(k => (TYPES[k]?.gen ?? 0) >= (TYPES[m.type]?.gen ?? 99));
+function nextAtyCode(s) {
+  const used = new Set(s.mounts.map(m => m.code).filter(Boolean));
+  let n = s.atyNext || 1;
+  while (used.has('A' + n)) n++;
+  s.atyNext = n + 1;
+  return 'A' + n;
+}
+// donne un code aux atypiques qui n'en ont pas, retire celui des montures redevenues ordinaires ; renvoie les nouveaux
+export function syncAtyCodes(s) {
+  const fresh = [];
+  for (const m of s.mounts) {
+    if (atyp(m) && !m.code) { m.code = nextAtyCode(s); fresh.push(m); }
+    else if (!atyp(m) && m.code) delete m.code;
+  }
+  return fresh;
+}
+
 export function migrate(s) {
   const base = newState();
   const settings = { ...base.settings, ...(s.settings || {}) };
@@ -337,7 +359,9 @@ export function migrate(s) {
       s.matings.push({ t: e.ts, a: byName[m[1]], b: byName[m[2]], target: childOf(byName[m[1]], byName[m[2]]), babies: m[3].split(', ').map(n => byName[n]).filter(Boolean) });
     }
   }
-  return { ...base, ...s, settings, stats: { ...base.stats, ...(s.stats || {}) } };
+  const out = { ...base, ...s, settings, stats: { ...base.stats, ...(s.stats || {}) } };
+  syncAtyCodes(out);
+  return out;
 }
 export function save(s) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} }
 export const FUEL_LABEL = k => FUELS[k]?.label ?? k;

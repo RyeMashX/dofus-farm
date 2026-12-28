@@ -20,16 +20,16 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // Confirmation visible : bandeau vert en bas (avec Annuler) et clics bloqués un court instant,
 // pour qu'un second clic ne lance pas l'action suivante qui vient de prendre la place du bouton.
 let toastTimer = null, lockUntil = 0;
-function done(msg, undoable = true) {
+function done(msg, undoable = true, extra = '') {
   lockUntil = Date.now() + 1200;
   const doc = root === document ? document : root;
   doc.querySelector('.toast')?.remove();
   const el = doc.createElement('div');
   el.className = 'toast';
-  el.innerHTML = `<span class="tk">✓</span><span>${esc(msg)}</span>${undoable ? '<button class="link small" data-act="toastUndo">Annuler</button>' : ''}`;
+  el.innerHTML = `<span class="tk">✓</span><span>${esc(msg)}</span>${extra}${undoable ? '<button class="link small" data-act="toastUndo">Annuler</button>' : ''}`;
   doc.body.appendChild(el);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, 3500);
+  toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, extra ? 9000 : 3500);
 }
 
 function run(type, payload, at) {
@@ -255,7 +255,8 @@ function lotCard(l, c) {
 function coupleBlock(cp, i, c, n = 1) {
   const key = 'mate' + cp.a.id + '-' + cp.b.id;
   const open = ui.open === key;
-  const par = m => mtag(m.type, `${sexIcon(m.sex)}${n > 1 ? '' : `<span class="muted small">niv ${m.level}</span>`}${isAtypical(m) ? atyChip(`Lignée atypique : parents ${knownParents(m).map(tname).join(' et ')}`) : ''}`);
+  // une atypique se reconnaît à son nom : pas besoin du niveau
+  const par = m => mtag(m.type, `${sexIcon(m.sex)}${isAtypical(m) ? atyChip(m) : n > 1 ? '' : `<span class="muted small">niv ${m.level}</span>`}`);
   const oc = cp.outcomes, many = oc && (oc.atypical || oc.list.length > 1);
   const pc = p => `${Math.round(p * 100)} %`;
   const k = v => kamas(Math.round(v));
@@ -298,7 +299,14 @@ const stLabel = s => s === 'feconde' ? 'féconde' : s === 'sterile' ? 'stérile'
 const HOME_ICO = '<svg class="mki" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5M6.5 13V9.5h3V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // Icône « lignée atypique » : une branche qui remonte
 const ATY_ICO = '<svg class="mki" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.5c0 3.5 6 3.5 6 6.5s-6 3-6 6.5M11 1.5c0 3.5-6 3.5-6 6.5s6 3 6 6.5M6.2 3.6h3.6M6.2 12.4h3.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-const atyChip = title => `<span class="aty" title="${esc(title)}">${ATY_ICO}</span>`;
+// pastille verte d'une atypique : son nom en jeu (code A1, A2… donné par l'outil)
+const atyChip = m => `<span class="aty-n" title="${esc(`Lignée atypique : parents ${knownParents(m).map(tname).join(' et ')}. Son nom en jeu : ${m.code || '?'}`)}">${esc(m.code || '?')}</span>`;
+// message après une action qui a créé des atypiques : le nom à leur donner en jeu
+// (une pastille par atypique dans le message, qui reste affiché plus longtemps)
+const doneAty = (base, ids) => {
+  const ms = (ids || []).map(id => S.mounts.find(m => m.id === id)).filter(Boolean);
+  done(base, true, ms.length ? `<span class="toast-aty">Atypique : renomme-la ${ms.map(m => atyChip(m)).join(' ')} en jeu</span>` : '');
+};
 // « Indigo et Amande 35,7 % · Pourpre et Amande 35,7 % »
 const outcomeList = (o, opti) => {
   const f = opti && o.p < 1 ? Math.min(1, o.p + 0.2) / o.p : 1;
@@ -307,7 +315,7 @@ const outcomeList = (o, opti) => {
 // Généalogie des deux parents d'un accouplement : une ligne par monture, les colonnes alignées
 function genPanel(cp, key) {
   const sp = TYPES[cp.a.type].sp, all = byGen(TYPES_BY_SP[sp].map(t => t.key));
-  const row = m => { const kp = knownParents(m); return `<div class="gen-r">${gsq(TYPES[m.type].gen)}<span class="gen-m">${mtag(m.type, sexIcon(m.sex))}${isAtypical(m) ? atyChip('Lignée atypique') : ''}</span>
+  const row = m => { const kp = knownParents(m); return `<div class="gen-r">${gsq(TYPES[m.type].gen)}<span class="gen-m">${mtag(m.type, sexIcon(m.sex))}${isAtypical(m) ? atyChip(m) : ''}</span>
     ${typePick('gpa' + m.id, all, kp[0], { empty: 'Parent 1' })}<span class="muted">×</span>${typePick('gpb' + m.id, all, kp[1], { empty: 'Parent 2' })}
     <span>${kp.length ? `<button class="icob" data-act="clearParents" data-id="${m.id}" title="Effacer : lignée normale">✕</button>` : ''}</span></div>`; };
   return `<div class="form gen-p"><p class="muted small">Inconnus : l'outil suppose une lignée normale.</p>${row(cp.a)}${row(cp.b)}
@@ -507,8 +515,8 @@ function etableCard(c) {
 function atypicalCard() {
   const sp = S.settings.species;
   const ms = S.mounts.filter(m => !m.loc && TYPES[m.type]?.sp === sp && isAtypical(m)).sort(mountCmp);
-  const head = `<div class="aty-t aty-h"><span></span><span>Gen</span><span>Type</span><span>Statut</span><span>Sérénité</span><span>Niveau</span><span>Parents</span><span></span></div>`;
-  const rows = ms.map(m => `<div class="aty-t">${atyChip('Lignée atypique')}${gsq(TYPES[m.type].gen)}<span>${mtag(m.type, sexIcon(m.sex))}</span>
+  const head = `<div class="aty-t aty-h"><span>Nom</span><span>Gen</span><span>Type</span><span>Statut</span><span>Sérénité</span><span>Niveau</span><span>Parents</span><span></span></div>`;
+  const rows = ms.map(m => `<div class="aty-t"><input class="aty-in" value="${esc(m.code || '')}" data-aname="${m.id}" maxlength="20" title="Son nom en jeu : modifie-le s'il est déjà nommé autrement">${gsq(TYPES[m.type].gen)}<span>${mtag(m.type, sexIcon(m.sex))}</span>
       <span class="small">${stLabel(m.state)}</span><span class="small">${m.state === 'fertile' && m.band != null ? 'B' + (m.band + 1) : '<span class="muted">-</span>'}</span><span class="small">${m.level || 1}</span>
       <span class="aty-p">${knownParents(m).map(k => mtag(k)).join('<span class="muted">×</span>')}</span>
       <span class="aty-a"><button class="icob" data-act="clearParents" data-id="${m.id}" title="Replacer dans l'étable : effacer sa généalogie, elle redevient une monture ordinaire">${HOME_ICO}</button><button class="icob" data-act="delMount" data-id="${m.id}" title="Supprimer cette monture">✕</button></span></div>`).join('');
@@ -530,14 +538,18 @@ function atyForm(sp) {
       <span class="muted small">Monture</span><div class="row small">${typePick('atyT', byGen(types), f.type, { empty: 'Type de muldo' })}${seg('sex', [['F', '<b class="sex-F">♀</b>'], ['M', '<b class="sex-M">♂</b>']])}</div>
       <span class="muted small">Statut</span><div class="row small">${seg('state', [['fertile', 'fertile'], ['feconde', 'féconde'], ['sterile', 'stérile']])}
         ${f.state === 'fertile' ? `<select id="atyB">${bandOptions(f.band)}</select>` : ''}${!f.existing ? `<label class="small">niv <input class="num tiny" type="number" id="atyL" value="${f.level || 1}" min="1" max="200"></label>` : ''}</div>
+      <span class="muted small">Nom en jeu</span><div class="row small"><input id="atyName" class="aty-in" value="${esc(f.name || nextCode())}" maxlength="20" title="Le nom à donner à la monture en jeu, ou celui qu'elle porte déjà"></div>
       <span class="muted small">Parents</span><div class="row small">${typePick('atyPa', byGen(all), f.pa, { empty: 'Parent 1' })}<span class="muted">×</span>${typePick('atyPb', byGen(all), f.pb, { empty: 'Parent 2' })}</div>
     </div>
     <div class="row small">${match != null ? `<span class="muted small">${match ? `${match} correspondante${match > 1 ? 's' : ''} dans l'étable` : 'Aucune correspondante dans l\'étable'}</span>` : ''}<span class="spacer"></span><button class="small primary" data-act="atySave">Enregistrer</button></div>
     <p class="note">Les parents tels que le jeu les affiche dans la fiche de la monture (Généalogie).</p></div>`;
 }
+// prochain code libre (A1, A2…), comme celui que l'outil donnera
+const nextCode = () => { const used = new Set(S.mounts.map(m => m.code).filter(Boolean)); let n = S.atyNext || 1; while (used.has('A' + n)) n++; return 'A' + n; };
 // garde les choix du formulaire avant un nouveau rendu
 function atyGrab() {
   const f = ui.atyF ||= {};
+  if ($('#atyName')) f.name = $('#atyName').value.trim();
   if ($('#atyT')) f.type = $('#atyT').value || f.type;
   if ($('#atyPa')) f.pa = $('#atyPa').value || f.pa;
   if ($('#atyPb')) f.pb = $('#atyPb').value || f.pb;
@@ -904,7 +916,7 @@ function cloneRow(cl) {
   // même type et même sexe : rien à choisir, sauf si les deux généalogies diffèrent (le clone garde celle de la monture clonée)
   const sameGen = knownParents(cl.a).join('+') === knownParents(cl.b).join('+');
   const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex && sameGen;
-  const lin = m => isAtypical(m) ? `${atyChip(`Lignée atypique : parents ${knownParents(m).map(tname).join(' et ')}`)}` : '';
+  const lin = m => isAtypical(m) ? atyChip(m) : '';
   const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}><span class="cl-ob">${mtag(m.type, sexIcon(m.sex))}${lin(m)}${!sameGen && cl.a.type === cl.b.type ? `<span class="muted small">${knownParents(m).length ? knownParents(m).map(tname).join(' × ') : 'lignée normale'}</span>` : ''}</span></label>`;
   const half = cl.useful && !cl.both && !same;
   return `<div class="clr${open ? ' open' : ''}"><div class="cl-p">${gsq(cl.gen)}<span class="cl-m">${mtag(cl.a.type, sexIcon(cl.a.sex))}${lin(cl.a)}</span><span class="cl-x">+</span><span class="cl-m">${mtag(cl.b.type, sexIcon(cl.b.sex))}${lin(cl.b)}</span>
@@ -1319,7 +1331,7 @@ function onClick(ev) {
       if (babies.some(b => b.band == null) && !confirm('Sérénité du bébé non renseignée : il ne pourra pas être placé dans un lot tant qu\'elle manque. Continuer ?')) return;
       ui.open = null; ui.freeA = ui.freeB = null;
       run('mate', { aId: +f.dataset.a, bId: +f.dataset.b, babies, target: f.dataset.target || null });
-      done('Accouplement enregistré');
+      doneAty('Accouplement enregistré', S.lastAty);
       break;
     }
     case 'freePick': ui.freeA = $('#fa').value; ui.freeB = $('#fb').value; render(); break;
@@ -1333,20 +1345,22 @@ function onClick(ev) {
       if (f.existing) {
         const m = S.mounts.filter(x => !x.loc && x.type === f.type && x.sex === f.sex && x.state === f.state && !isAtypical(x) && (f.state !== 'fertile' || f.band == null || x.band === f.band)).sort(mountCmp)[0];
         if (!m) { done('Aucune monture correspondante dans l\'étable', false); break; }
-        run('editMount', { id: m.id, patch: { parents: [f.pa, f.pb] } });
+        run('editMount', { id: m.id, patch: { parents: [f.pa, f.pb], code: f.name || undefined } });
       } else {
-        run('addMount', { type: f.type, sex: f.sex, state: f.state, band: f.state === 'fertile' ? f.band : null, level: f.level || 1, parents: [f.pa, f.pb] });
+        run('addMount', { type: f.type, sex: f.sex, state: f.state, band: f.state === 'fertile' ? f.band : null, level: f.level || 1, parents: [f.pa, f.pb], code: f.name || undefined });
       }
-      ui.open = null; ui.atyF = { ...f, pa: null, pb: null }; render(); done(`${tname(f.type)} ${f.sex === 'M' ? '♂' : '♀'} déclarée atypique`); break;
+      const nm = f.name || S.mounts.find(x => x.id === S.lastAty?.[0])?.code;
+      ui.open = null; ui.atyF = { ...f, pa: null, pb: null, name: '' }; render(); done(`${tname(f.type)} ${f.sex === 'M' ? '♂' : '♀'} déclarée${nm ? ` : ${nm} en jeu` : ''}`); break;
     }
     case 'genSave': {
       const ids = t.dataset.ids.split(',').map(Number), ck = t.dataset.ck, before = t.dataset.target;
       undoStack.push(S);
+      const fresh = [];
       for (const id of ids) {
         const x = $('#gpa' + id)?.value, y = $('#gpb' + id)?.value;
-        if (x && y) S = act(S, 'editMount', { id, patch: { parents: [x, y] } });
+        if (x && y) { S = act(S, 'editMount', { id, patch: { parents: [x, y] } }); fresh.push(...S.lastAty); }
       }
-      save(S); ui.open = null; render(); done('Généalogie enregistrée');
+      save(S); ui.open = null; render(); doneAty('Généalogie enregistrée', fresh);
       // l'accouplement a changé (autre partenaire, autre cible) : retour en haut de la liste
       const el = $(`[data-ck="${ck}"]`);
       if (!el || el.dataset.target !== before) $('#cp-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1363,7 +1377,7 @@ function onClick(ev) {
       const keep = f.querySelector(`input[name="ck${f.dataset.key}"]:checked, input[type=hidden][name="ck${f.dataset.key}"]`)?.value || 'a';
       ui.open = null;
       run('clone', { aId: +f.dataset.a, bId: +f.dataset.b, keep, band: band === '' ? null : +band });
-      done('Clonage enregistré');
+      doneAty('Clonage enregistré', S.lastAty);
       break;
     }
     case 'extract': run('extract', { id: +t.dataset.id }); break;
@@ -1453,6 +1467,7 @@ function onClick(ev) {
 }
 function onChange(ev) {
   if (ev.target.id === 'colsp') { ui.colSp = ev.target.value; render(); }
+  if (ev.target.dataset?.aname) { const val = ev.target.value.trim(); if (val) { run('editMount', { id: +ev.target.dataset.aname, patch: { code: val } }); done('Nom enregistré'); } return; }
   if (ev.target.id === 'atyEx') { atyGrab(); ui.atyF.existing = ev.target.checked; render(); return; }
   // naissance : l'image du bébé suit le type choisi
   if (ev.target.classList.contains('rec-type') && ev.target.value) { ui.recType = ev.target.value; render(); return; }
