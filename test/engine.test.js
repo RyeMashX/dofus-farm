@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPES, TYPES_BY_SP, BANDS } from '../src/data.js';
-import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus, summarize, outcomes, isAtypical } from '../src/engine.js';
+import { lotCost, xpPerLevel, compose, xpDrain, xpRefill, levelFromXp, xpForLevel, prob, stdLot, lotSteps, bandAfterLot, buildPlan, chooseLots, pairings, optiChoice, stepStatus, summarize, outcomes, isAtypical, atySpecial, atyGain } from '../src/engine.js';
 import { newState, act } from '../src/store.js';
 
 test('catalogue : nombres de types par espèce', () => {
@@ -623,4 +623,22 @@ test('Atypiques : accouplées en premier, avec le partenaire au meilleur gain (u
   const { couples } = pairings(s, plan);
   assert.equal(couples[0].target, 'muldo:Indigo|Turquoise');           // la plus précieuse, en tête de liste
   assert.ok(couples[0].atyGain > 0);
+});
+
+test('Atypiques : partenaire choisi par surplus, pas un accouplement qu\'une monture ordinaire ferait pareil', () => {
+  const s = newState();
+  // Roux (G3) née de Doré et Amande × Roux et Indigo (G4) : avec une Ivoire, même résultat qu'une Roux ordinaire ;
+  // avec une Roux et Ébène, elle seule peut donner une Turquoise
+  const roux = { id: 1, type: 'muldo:Roux', sex: 'M', state: 'feconde', level: 74, parents: ['muldo:Doré|Amande', 'muldo:Indigo|Roux'] };
+  s.mounts.push(roux, { id: 2, type: 'muldo:Ivoire', sex: 'F', state: 'feconde', level: 74 }, { id: 3, type: 'muldo:Ebène|Roux', sex: 'F', state: 'feconde', level: 70 });
+  s.created = { 'muldo:Turquoise': 1, 'muldo:Roux|Ivoire': 1 };
+  const plan = { sp: 'muldo', g0: 5, conf: 0.8, attempts: {}, prio: {}, pStd: () => 0.7,
+    V: { 'muldo:Roux|Ivoire': 180000, 'muldo:Turquoise': 130000, 'muldo:Ivoire': 20000, 'muldo:Ebène|Roux': 20000 } };
+  assert.ok(atySpecial(roux));
+  assert.equal(atyGain(s, plan, roux, s.mounts[1]).gain, 0);           // Ivoire : l'atypicité ne rapporte rien
+  const { couples } = pairings(s, plan);
+  assert.equal(couples[0].target, 'muldo:Turquoise');
+  assert.equal(couples[0].b.id, 3);
+  // une atypique qui ne change aucun bébé possible est traitée comme une monture ordinaire
+  assert.equal(atySpecial({ type: 'muldo:Roux', parents: ['muldo:Doré|Pourpre', 'muldo:Doré|Indigo'] }), false);
 });
