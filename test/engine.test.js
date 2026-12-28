@@ -572,10 +572,13 @@ test('Clonage : le clone garde la généalogie de la monture choisie', () => {
   let s = newState();
   s.mounts.push({ id: 1, type: 'muldo:Amande', sex: 'F', state: 'sterile', level: 80 });
   s.mounts.push({ id: 2, type: 'muldo:Amande', sex: 'F', state: 'sterile', level: 80, parents: ['muldo:Doré|Roux', 'muldo:Ebène'] });
+  s.mounts[1].code = 'A7';
   s = act(s, 'clone', { aId: 1, bId: 2, keep: 'b', band: 2 }, 1e12);
   const c = s.mounts.find(m => m.origin === 'clone');
   assert.deepEqual(c.parents, ['muldo:Doré|Roux', 'muldo:Ebène']);
   assert.ok(isAtypical(c));
+  assert.equal(c.code, 'A7');                                          // et son nom
+  assert.deepEqual(s.lastAty, []);                                     // rien de nouveau à renommer en jeu
 });
 
 test('Génération en cours : ses types manquants réservent leurs parents avant la chaîne suivante', async () => {
