@@ -339,13 +339,17 @@ function mateForm(a, b, target, opti, wantSex) {
   const rest = take(TYPES_BY_SP[sp].filter(t => t.gen <= maxGen).map(t => t.key));
   const babyGroups = [['Cible', kids], ['Parents', par], ['Grands-parents', grand], ['Arrière-grands-parents', great], ['Autres croisements de la lignée', cross], ['Autres types', rest]].filter(([, ks]) => ks.length);
   const first = kids.includes(target) ? target : kids[0] ?? target;
+  // un bébé de génération égale ou plus basse qu'un parent est atypique : son nom en jeu, prêt à recopier
+  const pg = Math.max(TYPES[a.type].gen, TYPES[b.type].gen), codes = nextCodes(2);
   const babyCard = n => {
     const def = n === 1 ? first : '';
+    const aty = def && TYPES[def].gen <= pg;
     return `<div class="baby${n === 2 ? ' b2' : ''}"${n === 2 ? ' hidden' : ''}>
       <div class="baby-h"><span class="baby-ic">${def ? ico(def) : '<span class="ico"></span>'}</span><b>Bébé ${n}</b>${n === 2 ? `<span class="baby-hint">Reproducteur</span><button class="icob" data-act="baby2x" title="Retirer le bébé 2">✕</button>` : ''}</div>
       ${typePick('bt' + n, babyGroups, def, { cls: 'baby-type' })}
       <div class="baby-r"><div class="sexseg">${['F', 'M'].map(x => `<label><input type="radio" name="bs${n}" value="${x}" ${x === (n === 1 && wantSex ? wantSex : 'M') ? 'checked' : ''}><span class="sex-${x}">${x === 'M' ? '♂' : '♀'}</span></label>`).join('')}</div>
-        <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div></div>`;
+        <select id="bb${n}" class="baby-band">${bandOptions(null)}</select></div>
+      <div class="baby-aty" data-pg="${pg}"${aty ? '' : ' hidden'}><span class="muted small" title="Bébé atypique : un parent de génération égale ou plus haute. Donne-lui ce nom en jeu">Atypique, nom en jeu</span><input class="aty-in" id="bn${n}" value="${codes[n - 1]}" maxlength="20"></div></div>`;
   };
   return `<div class="form mate" data-a="${a.id}" data-b="${b.id}" data-target="${target || ''}">
     ${oc.list.length ? `<p class="note">Chances${opti ? ' avec Optimakina' : ''} : ${outcomeList(oc, opti)}${oc.unsure ? ' <span class="muted">(cas non vérifié en jeu)</span>' : ''}</p>` : ''}
@@ -545,6 +549,7 @@ function atyForm(sp) {
     <p class="note">Les parents tels que le jeu les affiche dans la fiche de la monture (Généalogie).</p></div>`;
 }
 // prochain code libre (A1, A2…), comme celui que l'outil donnera
+const nextCodes = k => { const used = new Set(S.mounts.map(m => m.code).filter(Boolean)); const out = []; let n = S.atyNext || 1; while (out.length < k) { if (!used.has('A' + n)) out.push('A' + n); n++; } return out; };
 const nextCode = () => { const used = new Set(S.mounts.map(m => m.code).filter(Boolean)); let n = S.atyNext || 1; while (used.has('A' + n)) n++; return 'A' + n; };
 // garde les choix du formulaire avant un nouveau rendu
 function atyGrab() {
@@ -1326,7 +1331,8 @@ function onClick(ev) {
       for (const i of [1, 2]) {
         const type = f.querySelector('#bt' + i).value; if (!type) continue;
         const band = f.querySelector('#bb' + i).value;
-        babies.push({ type, sex: f.querySelector(`input[name=bs${i}]:checked`).value, band: band === '' ? null : +band });
+        const ab = f.querySelector('#bn' + i), code = ab && !ab.closest('.baby-aty').hidden ? ab.value.trim() : '';
+        babies.push({ type, sex: f.querySelector(`input[name=bs${i}]:checked`).value, band: band === '' ? null : +band, ...(code ? { code } : {}) });
       }
       if (babies.some(b => b.band == null) && !confirm('Sérénité du bébé non renseignée : il ne pourra pas être placé dans un lot tant qu\'elle manque. Continuer ?')) return;
       ui.open = null; ui.freeA = ui.freeB = null;
@@ -1475,6 +1481,8 @@ function onChange(ev) {
     const card = ev.target.closest('.baby'), k = ev.target.value;
     card.classList.toggle('empty', !k);
     card.querySelector('.baby-ic').innerHTML = k ? ico(k) : '<span class="ico"></span>';
+    const ab = card.querySelector('.baby-aty');
+    if (ab) ab.hidden = !(k && TYPES[k].gen <= +ab.dataset.pg);
   }
   // Réglages : enregistrement immédiat du champ (vide = retour à la valeur calculée)
   const ds = ev.target.dataset;
