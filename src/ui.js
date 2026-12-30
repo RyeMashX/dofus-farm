@@ -914,7 +914,7 @@ function freeMateForm() {
 function groupClones(list) {
   const by = new Map();
   for (const cl of list) {
-    const g = m => m.type + m.sex + knownParents(m).join('+');           // une généalogie différente ne se regroupe pas
+    const g = m => m.type + m.sex + knownParents(m).join('+') + (m.code || '');   // généalogie ou nom en jeu différents : pas regroupées
     const k = [g(cl.a), g(cl.b)].sort().join('|') + cl.useful + cl.both;
     by.has(k) ? by.get(k).n++ : by.set(k, { ...cl, n: 1 });
   }
@@ -923,9 +923,10 @@ function groupClones(list) {
 // Une ligne de clonage (compacte), avec la saisie du résultat quand on clique « Fait »
 function cloneRow(cl) {
   const key = 'cl' + cl.a.id + '-' + cl.b.id, open = ui.open === key;
-  // même type et même sexe : rien à choisir, sauf si les deux généalogies diffèrent (le clone garde celle de la monture clonée)
+  // même type et même sexe : rien à choisir, sauf si les généalogies ou les noms en jeu diffèrent
+  // (le clone garde la généalogie et le nom de la monture clonée : deux atypiques jumelles se distinguent par leur nom)
   const sameGen = knownParents(cl.a).join('+') === knownParents(cl.b).join('+');
-  const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex && sameGen;
+  const same = cl.a.type === cl.b.type && cl.a.sex === cl.b.sex && sameGen && (cl.a.code || '') === (cl.b.code || '');
   const lin = m => isAtypical(m) ? atyChip(m) : '';
   const side = (m, v) => `<label class="cl-o"><input type="radio" name="ck${key}" value="${v}" ${v === 'a' ? 'checked' : ''}><span class="cl-ob">${mtag(m.type, sexIcon(m.sex))}${lin(m)}${!sameGen && cl.a.type === cl.b.type ? `<span class="muted small">${knownParents(m).length ? knownParents(m).map(tname).join(' × ') : 'lignée normale'}</span>` : ''}</span></label>`;
   const half = cl.useful && !cl.both && !same;
